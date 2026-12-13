@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>나만의 비서</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav id="tabs">
+    <button data-tab="todos" class="tab active">할 일</button>
+    <button data-tab="ideas" class="tab">아이디어</button>
+    <button data-tab="events" class="tab">일정</button>
+  </nav>
+  <div class="hbtns">
+    <button id="syncBtn" class="icon" title="새로고침" aria-label="새로고침">⟳</button>
+    <button id="cfgBtn" class="icon" title="설정" aria-label="설정">⚙</button>
+  </div>
+</header>
+
+<div id="banner" hidden></div>
+
+<form id="addForm" autocomplete="off">
+  <input id="addText" type="text" placeholder="할 일을 입력하세요" enterkeyhint="done" autofocus>
+  <div class="row">
+    <label id="dueWrap">기한 <input id="addDue" type="date"></label>
+    <button type="submit" class="primary">추가</button>
+  </div>
+</form>
+
+<main id="list"></main>
+
+<dialog id="cfgDialog">
+  <form method="dialog" id="cfgForm">
+    <h2>설정</h2>
+    <p class="hint">데이터를 저장할 <b>비공개</b> 저장소와, 그 저장소 하나에만 권한이 있는 fine-grained 토큰을 입력하세요. 토큰은 이 기기의 브라우저에만 저장됩니다.</p>
+    <label>데이터 저장소 (예: 내아이디/myassistant-data)
+      <input id="cfgRepo" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" required>
+    </label>
+    <label>토큰
+      <input id="cfgToken" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+    </label>
+    <p id="cfgErr" class="err" hidden></p>
+    <div class="row">
+      <button type="button" id="cfgLogout" class="danger">토큰 삭제</button>
+      <span class="grow"></span>
+      <button type="button" id="cfgCancel">닫기</button>
+      <button type="submit" class="primary" id="cfgSave">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

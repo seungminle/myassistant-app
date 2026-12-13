@@ -1,0 +1,312 @@
+'use strict';
+/* 나만의 비서 - 1단계: 할 일 + 아이디어
+ * 데이터는 비공개 GitHub 저장소의 data/todos.json, data/ideas.json 에 저장된다.
+ * 모든 변경은 "연산(op)" 으로 기록 -> 최신 파일을 받아 연산을 적용 -> 저장 (충돌 시 재시도).
+ * 따라서 Claude가 같은 파일을 동시에 고쳐도 서로의 변경을 덮어쓰지 않는다.
+ */
+const API = 'https://api.github.com';
+const FILES = { todos: 'data/todos.json', ideas: 'data/ideas.json' };
+const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue' };
+
+const $ = (s) => document.querySelector(s);
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
+const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let cfg = lsGet(LS.cfg, null);                       // { repo, token }
+let cache = lsGet(LS.cache, { todos: { items: [], sha: null }, ideas: { items: [], sha: null } });
+let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않은 변경들
+let tab = 'todos';
+let syncing = false;
+let lastError = '';
+let showDone = false;
+let editingId = null;
+
+/* ---------- 유틸 ---------- */
+function nowISO() {
+  const d = new Date(), off = -d.getTimezoneOffset(), p = (n) => String(Math.abs(n)).padStart(2, '0');
+  const local = new Date(d.getTime() + off * 60000).toISOString().slice(0, 19);
+  return local + (off >= 0 ? '+' : '-') + p(Math.trunc(off / 60)) + ':' + p(off % 60);
+}
+const todayStr = () => nowISO().slice(0, 10);
+const uid = (pre) => pre + '_' + todayStr().replace(/-/g, '') + '_' + Math.random().toString(36).slice(2, 6);
+function b64enc(str) {
+  const bytes = new TextEncoder().encode(str); let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+function b64dec(b64) {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+  return el;
+}
+
+/* ---------- GitHub API ---------- */
+async function gh(path, opts = {}) {
+  const res = await fetch(API + path, {
+    cache: 'no-store',
+    ...opts,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: 'Bearer ' + cfg.token,
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+  });
+  if (!res.ok) {
+    const e = new Error('HTTP ' + res.status); e.status = res.status;
+    try { e.detail = (await res.json()).message; } catch {}
+    throw e;
+  }
+  return res.json();
+}
+async function fetchFile(name) {
+  try {
+    const r = await gh(`/repos/${cfg.repo}/contents/${FILES[name]}`);
+    const doc = JSON.parse(b64dec(r.content));
+    if (!doc || !Array.isArray(doc.items)) throw new Error('데이터 형식 오류: ' + FILES[name]);
+    return { items: doc.items, sha: r.sha };
+  } catch (e) {
+    if (e.status === 404) return { items: [], sha: null };   // 파일이 아직 없음
+    throw e;
+  }
+}
+async function putFile(name, items, sha) {
+  const body = { message: `update ${FILES[name]}`, content: b64enc(JSON.stringify({ version: 1, items }, null, 2) + '\n') };
+  if (sha) body.sha = sha;
+  const r = await gh(`/repos/${cfg.repo}/contents/${FILES[name]}`, { method: 'PUT', body: JSON.stringify(body) });
+  return r.content.sha;
+}
+
+/* ---------- 연산 적용 ---------- */
+function applyOp(items, op) {
+  if (op.type === 'add') return items.some((i) => i.id === op.item.id) ? items : [...items, op.item];
+  if (op.type === 'update') return items.map((i) => (i.id === op.id ? { ...i, ...op.patch, updated_at: op.at } : i));
+  if (op.type === 'delete') return items.filter((i) => i.id !== op.id);
+  return items;
+}
+const view = (name) => queue.filter((o) => o.file === name).reduce(applyOp, cache[name].items);
+const persist = () => { lsSet(LS.cache, cache); lsSet(LS.queue, queue); };
+
+function mutate(op) {
+  op.at = nowISO();
+  queue.push(op);
+  persist(); render(); flush();
+}
+
+function errMsg(e) {
+  if (!navigator.onLine || e instanceof TypeError) return '오프라인이거나 네트워크 오류입니다';
+  if (e.status === 401) return '토큰이 유효하지 않거나 만료되었습니다 (⚙ 설정에서 다시 입력)';
+  if (e.status === 403) return '권한이 없습니다. 토큰의 Contents 권한(읽기/쓰기)을 확인하세요';
+  if (e.status === 404) return '저장소를 찾을 수 없습니다. 저장소 이름과 토큰 대상 저장소를 확인하세요';
+  return '저장 실패: ' + (e.detail || e.message);
+}
+
+async function flush() {
+  if (syncing || !cfg) return;
+  syncing = true; lastError = ''; renderBanner();
+  let ok = false;
+  try {
+    for (const name of Object.keys(FILES)) {
+      const ops = queue.filter((o) => o.file === name);
+      if (!ops.length) { cache[name] = await fetchFile(name); continue; }
+      for (let attempt = 0; ; attempt++) {
+        const remote = await fetchFile(name);
+        const items = ops.reduce(applyOp, remote.items);
+        try {
+          const sha = await putFile(name, items, remote.sha);
+          cache[name] = { items, sha };
+          queue = queue.filter((o) => !ops.includes(o));
+          break;
+        } catch (e) {
+          if ((e.status === 409 || e.status === 422) && attempt < 3) continue;   // 그 사이 파일이 바뀜 -> 재시도
+          throw e;
+        }
+      }
+    }
+    ok = true;
+  } catch (e) {
+    lastError = errMsg(e);
+  } finally {
+    syncing = false; persist(); render();
+    if (ok && queue.length) setTimeout(flush, 0);                                // 동기화 중 추가된 변경
+  }
+}
+
+/* ---------- 화면 ---------- */
+function renderBanner() {
+  const b = $('#banner'), s = $('#syncBtn');
+  s.classList.toggle('spin', syncing);
+  if (!cfg) { b.hidden = true; return; }
+  if (lastError) {
+    b.className = 'error'; b.hidden = false; b.replaceChildren(
+      h('span', {}, lastError + (queue.length ? ` (저장 대기 ${queue.length}건)` : '')),
+      h('button', { onclick: flush }, '다시 시도'));
+  } else if (queue.length) {
+    b.className = 'info'; b.hidden = false;
+    b.replaceChildren(h('span', {}, syncing ? '저장 중…' : `저장 대기 ${queue.length}건`));
+  } else b.hidden = true;
+}
+
+function dueChip(due) {
+  const t = todayStr();
+  const cls = due < t ? 'chip overdue' : due === t ? 'chip today' : 'chip';
+  const [, m, d] = due.split('-');
+  const label = due === t ? '오늘' : `${+m}월 ${+d}일`;
+  return h('span', { class: cls }, (due < t ? '지남 ' : '') + label);
+}
+
+function todoCard(t) {
+  if (editingId === t.id) return todoEditor(t);
+  return h('div', { class: 'card' + (t.done ? ' done' : '') },
+    h('input', { type: 'checkbox', checked: t.done, 'aria-label': '완료',
+      onchange: () => mutate({ file: 'todos', type: 'update', id: t.id,
+        patch: { done: !t.done, done_at: t.done ? null : nowISO() } }) }),
+    h('div', { class: 'body' },
+      h('span', { class: 'text', onclick: () => { editingId = t.id; render(); } }, t.text),
+      (t.due || t.source === 'claude') && h('div', { class: 'meta' },
+        t.due && dueChip(t.due),
+        t.source === 'claude' && h('span', { class: 'chip claude' }, 'Claude'))),
+    h('div', { class: 'acts' },
+      h('button', { 'aria-label': '수정', onclick: () => { editingId = t.id; render(); } }, '✎'),
+      h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + t.text)) mutate({ file: 'todos', type: 'delete', id: t.id }); } }, '✕')));
+}
+function todoEditor(t) {
+  const txt = h('input', { type: 'text', value: t.text });
+  const due = h('input', { type: 'date', value: t.due || '' });
+  const save = () => {
+    const text = txt.value.trim(); if (!text) return;
+    editingId = null;
+    mutate({ file: 'todos', type: 'update', id: t.id, patch: { text, due: due.value || null } });
+  };
+  txt.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  setTimeout(() => txt.focus(), 0);
+  return h('div', { class: 'card' }, h('div', { class: 'editform' }, txt,
+    h('div', { class: 'row' }, h('span', {}, '기한'), due, h('span', { class: 'grow' }),
+      h('button', { onclick: () => { editingId = null; render(); } }, '취소'),
+      h('button', { class: 'primary', onclick: save }, '저장'))));
+}
+
+function renderTodos(list) {
+  const all = view('todos');
+  const open = all.filter((t) => !t.done);
+  const dated = open.filter((t) => t.due).sort((a, b) => a.due.localeCompare(b.due) || (a.created_at || '').localeCompare(b.created_at || ''));
+  const undated = open.filter((t) => !t.due).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const done = all.filter((t) => t.done).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
+  if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
+  if (dated.length) list.append(h('h3', { class: 'sec' }, '기한 있음'), ...dated.map(todoCard));
+  if (undated.length) list.append(h('h3', { class: 'sec' }, '기한 없음'), ...undated.map(todoCard));
+  if (done.length) {
+    list.append(h('h3', { class: 'sec toggle', onclick: () => { showDone = !showDone; render(); } },
+      (showDone ? '▾ ' : '▸ ') + `완료 ${done.length}건`));
+    if (showDone) list.append(...done.map(todoCard));
+  }
+}
+
+function renderIdeas(list) {
+  const items = view('ideas').slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  if (!items.length) list.append(h('div', { class: 'empty' }, '아이디어가 없습니다. 위에 한 줄로 적어 보세요.'));
+  for (const i of items) {
+    list.append(h('div', { class: 'card' },
+      h('div', { class: 'body' },
+        h('span', { class: 'text' }, i.text),
+        i.summary && h('div', { class: 'sub' }, '요약: ' + i.summary),
+        (i.source === 'claude') && h('div', { class: 'meta' }, h('span', { class: 'chip claude' }, 'Claude'))),
+      h('div', { class: 'acts' },
+        h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + i.text)) mutate({ file: 'ideas', type: 'delete', id: i.id }); } }, '✕'))));
+  }
+}
+
+function render() {
+  renderBanner();
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  const form = $('#addForm'), list = $('#list');
+  form.hidden = tab === 'events';
+  $('#addText').placeholder = tab === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
+  form.querySelector('.row').toggleAttribute('data-hide-due', tab !== 'todos');
+  if (editingId && document.activeElement && list.contains(document.activeElement)) return;  // 입력 중에는 목록을 다시 그리지 않음
+  list.replaceChildren();
+  if (!cfg) list.append(h('div', { class: 'empty' }, '⚙ 설정에서 저장소와 토큰을 입력하세요.'));
+  else if (tab === 'todos') renderTodos(list);
+  else if (tab === 'ideas') renderIdeas(list);
+  else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
+}
+
+/* ---------- 입력 ---------- */
+$('#addForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!cfg) { openCfg(); return; }
+  const input = $('#addText'), text = input.value.trim();
+  if (!text) return;
+  const at = nowISO();
+  if (tab === 'todos') {
+    mutate({ file: 'todos', type: 'add', item: { id: uid('t'), text, done: false, due: $('#addDue').value || null,
+      source: 'me', created_at: at, updated_at: at, done_at: null } });
+    $('#addDue').value = '';
+  } else if (tab === 'ideas') {
+    mutate({ file: 'ideas', type: 'add', item: { id: uid('i'), text, summary: '', source: 'me', created_at: at } });
+  }
+  input.value = ''; input.focus();
+});
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab'); if (!b) return;
+  tab = b.dataset.tab; editingId = null; render();
+  if (tab !== 'events') $('#addText').focus();
+});
+$('#syncBtn').addEventListener('click', flush);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+window.addEventListener('online', flush);
+
+/* ---------- 설정 ---------- */
+const dlg = $('#cfgDialog');
+function openCfg() {
+  $('#cfgRepo').value = cfg?.repo || '';
+  $('#cfgToken').value = '';
+  $('#cfgToken').placeholder = cfg ? '(변경하려면 새 토큰 입력)' : 'github_pat_...';
+  $('#cfgErr').hidden = true;
+  $('#cfgCancel').hidden = !cfg;
+  dlg.showModal();
+}
+$('#cfgBtn').addEventListener('click', openCfg);
+$('#cfgCancel').addEventListener('click', () => dlg.close());
+dlg.addEventListener('cancel', (e) => { if (!cfg) e.preventDefault(); });
+$('#cfgLogout').addEventListener('click', () => {
+  if (!confirm('이 기기에서 토큰과 임시 저장 데이터를 삭제할까요?\n(저장 대기 중인 변경은 사라집니다)')) return;
+  localStorage.removeItem(LS.cfg); localStorage.removeItem(LS.cache); localStorage.removeItem(LS.queue);
+  cfg = null; queue = []; cache = { todos: { items: [], sha: null }, ideas: { items: [], sha: null } };
+  dlg.close(); render(); openCfg();
+});
+$('#cfgForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const repo = $('#cfgRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+  const token = $('#cfgToken').value.trim() || cfg?.token;
+  const err = $('#cfgErr'), btn = $('#cfgSave');
+  const fail = (m) => { err.textContent = m; err.hidden = false; btn.disabled = false; };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return fail('저장소는 "아이디/저장소이름" 형식이어야 합니다');
+  if (!token) return fail('토큰을 입력하세요');
+  btn.disabled = true; err.hidden = true;
+  const prev = cfg; cfg = { repo, token };
+  try {
+    const info = await gh(`/repos/${repo}`);
+    if (!info.private) { cfg = prev; return fail('이 저장소는 공개 저장소입니다. 개인 데이터는 반드시 비공개(Private) 저장소에 두세요.'); }
+  } catch (e2) { cfg = prev; return fail(errMsg(e2)); }
+  if (prev && prev.repo !== repo) { cache = { todos: { items: [], sha: null }, ideas: { items: [], sha: null } }; queue = []; }
+  lsSet(LS.cfg, cfg); persist();
+  btn.disabled = false; dlg.close(); render(); flush();
+});
+
+/* ---------- 시작 ---------- */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+if (cfg) flush(); else openCfg();
+$('#addText').focus();

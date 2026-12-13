@@ -1,0 +1,77 @@
+:root{
+  --bg:#f1f3f4; --card:#fff; --text:#202124; --muted:#5f6368; --line:#e0e0e0;
+  --accent:#fbbc04; --accent-d:#e8a800; --danger:#d93025; --claude:#7b5cd6;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-size:16px}
+body{max-width:640px;margin:0 auto;padding:0 12px calc(40px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;
+  background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 0 8px}
+#tabs{display:flex;gap:6px}
+.tab{border:0;background:transparent;font:inherit;font-weight:600;color:var(--muted);
+  padding:8px 14px;border-radius:20px}
+.tab.active{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.tab[data-tab=events]{opacity:.55}
+.hbtns{display:flex}
+button.icon{border:0;background:transparent;font-size:22px;color:var(--muted);width:40px;height:40px;border-radius:50%}
+button.icon:active{background:rgba(0,0,0,.08)}
+button.icon.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+#banner{margin:0 0 10px;padding:10px 12px;border-radius:8px;font-size:14px;display:flex;
+  align-items:center;gap:8px;justify-content:space-between}
+#banner[hidden]{display:none}
+#banner.error{background:#fce8e6;color:#a50e0e}
+#banner.info{background:#e8f0fe;color:#174ea6}
+#banner button{border:1px solid currentColor;background:transparent;color:inherit;
+  border-radius:16px;padding:4px 12px;font:inherit;font-size:13px;white-space:nowrap}
+
+#addForm{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:14px;
+  box-shadow:0 1px 3px rgba(0,0,0,.2)}
+#addForm input[type=text]{width:100%;border:0;outline:0;font:inherit;font-size:17px;padding:6px 0}
+#addForm .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+#addForm .row[data-hide-due] #dueWrap{visibility:hidden}
+#dueWrap{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:6px}
+input[type=date]{font:inherit;font-size:14px;border:1px solid var(--line);border-radius:6px;padding:4px 6px;color:var(--text);background:#fff}
+button.primary{background:var(--accent);border:0;color:#202124;font:inherit;font-weight:700;
+  padding:8px 18px;border-radius:20px}
+button.primary:active{background:var(--accent-d)}
+button.danger{color:var(--danger);background:transparent;border:0;font:inherit;padding:8px 4px}
+dialog button{font:inherit}
+
+h3.sec{font-size:13px;color:var(--muted);font-weight:700;margin:18px 4px 6px;letter-spacing:.02em}
+h3.sec.toggle{cursor:pointer;user-select:none}
+.card{background:var(--card);border-radius:10px;padding:10px 8px 10px 12px;margin-bottom:8px;
+  box-shadow:0 1px 2px rgba(0,0,0,.15);display:flex;align-items:flex-start;gap:10px}
+.card.done .text{text-decoration:line-through;color:var(--muted)}
+.card input[type=checkbox]{width:22px;height:22px;margin:1px 0 0;accent-color:var(--accent-d);flex:none}
+.card .body{flex:1;min-width:0}
+.card .text{display:block;word-break:break-word;line-height:1.4;padding-top:1px}
+.card .sub{font-size:13px;color:var(--muted);margin-top:3px;word-break:break-word}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.chip{font-size:12px;padding:2px 8px;border-radius:10px;background:#f1f3f4;color:var(--muted)}
+.chip.overdue{background:#fce8e6;color:var(--danger)}
+.chip.today{background:#fef7e0;color:#b06000}
+.chip.claude{background:#ede7fb;color:var(--claude)}
+.acts{display:flex;flex:none}
+.acts button{border:0;background:transparent;color:var(--muted);font-size:18px;width:36px;height:36px;border-radius:50%}
+.acts button:active{background:rgba(0,0,0,.08)}
+.empty{text-align:center;color:var(--muted);padding:40px 0;font-size:15px}
+
+.editform{flex:1;display:flex;flex-direction:column;gap:8px}
+.editform input[type=text]{font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px}
+.editform .row{display:flex;gap:8px;align-items:center}
+.editform .grow,.grow{flex:1}
+.editform button{font:inherit;border:0;background:transparent;color:var(--muted);padding:8px 10px}
+
+dialog{border:0;border-radius:14px;padding:18px;width:min(92vw,440px);box-shadow:0 8px 30px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(0,0,0,.4)}
+dialog h2{margin:0 0 6px;font-size:20px}
+dialog label{display:block;font-size:13px;color:var(--muted);margin-top:12px}
+dialog input{display:block;width:100%;font:inherit;font-size:15px;margin-top:4px;padding:9px;
+  border:1px solid var(--line);border-radius:6px;color:var(--text)}
+dialog .row{display:flex;align-items:center;gap:8px;margin-top:16px}
+dialog .row button:not(.primary):not(.danger){border:0;background:transparent;color:var(--muted);padding:8px 10px}
+.hint{font-size:13px;color:var(--muted);line-height:1.5;margin:4px 0}
+.err{color:var(--danger);font-size:13px;margin:10px 0 0}
