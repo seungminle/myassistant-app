@@ -15,7 +15,8 @@ const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 let cfg = lsGet(LS.cfg, null);                       // { repo, token }
 let cache = lsGet(LS.cache, { todos: { items: [], sha: null }, ideas: { items: [], sha: null } });
 let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않은 변경들
-let tab = 'todos';
+let tab = 'all';          // all | todos | ideas | events
+let kind = 'todos';       // 입력창이 추가할 종류: todos | ideas
 let syncing = false;
 let lastError = '';
 let showDone = false;
@@ -197,12 +198,52 @@ function todoEditor(t) {
       h('button', { class: 'primary', onclick: save }, '저장'))));
 }
 
-function renderTodos(list) {
+function todoGroups() {
   const all = view('todos');
   const open = all.filter((t) => !t.done);
-  const dated = open.filter((t) => t.due).sort((a, b) => a.due.localeCompare(b.due) || (a.created_at || '').localeCompare(b.created_at || ''));
-  const undated = open.filter((t) => !t.due).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-  const done = all.filter((t) => t.done).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''));
+  return {
+    all,
+    dated: open.filter((t) => t.due).sort((a, b) => a.due.localeCompare(b.due) || (a.created_at || '').localeCompare(b.created_at || '')),
+    undated: open.filter((t) => !t.due).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')),
+    done: all.filter((t) => t.done).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || '')),
+  };
+}
+
+function ideaCard(i) {
+  return h('div', { class: 'card' },
+    h('div', { class: 'body' },
+      h('span', { class: 'text' }, i.text),
+      i.summary && h('div', { class: 'sub' }, '요약: ' + i.summary),
+      (i.source === 'claude') && h('div', { class: 'meta' }, h('span', { class: 'chip claude' }, 'Claude'))),
+    h('div', { class: 'acts' },
+      h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + i.text)) mutate({ file: 'ideas', type: 'delete', id: i.id }); } }, '✕')));
+}
+const sortedIdeas = () => view('ideas').slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+
+function renderDashboard(list) {
+  const { dated, undated, done } = todoGroups();
+  const t = todayStr();
+  const due = dated.filter((x) => x.due <= t).length;
+  list.append(h('div', { class: 'sum' },
+    `할 일 ${dated.length + undated.length}건` + (due ? ` · 오늘까지 ${due}건` : '') + ` · 아이디어 ${view('ideas').length}건`));
+  list.append(h('h3', { class: 'sec' }, `할 일 · 기한 있음 ${dated.length}`));
+  if (dated.length) list.append(...dated.map(todoCard)); else list.append(h('div', { class: 'empty small' }, '기한이 있는 할 일이 없습니다'));
+  list.append(h('h3', { class: 'sec' }, `할 일 · 기한 없음 ${undated.length}`));
+  if (undated.length) list.append(...undated.map(todoCard)); else list.append(h('div', { class: 'empty small' }, '기한이 없는 할 일이 없습니다'));
+  const ideas = sortedIdeas();
+  list.append(h('h3', { class: 'sec' }, `아이디어 ${ideas.length}`));
+  if (!ideas.length) list.append(h('div', { class: 'empty small' }, '아이디어가 없습니다'));
+  list.append(...ideas.slice(0, 5).map(ideaCard));
+  if (ideas.length > 5) list.append(h('button', { class: 'more', onclick: () => { tab = 'ideas'; kind = 'ideas'; render(); } }, `아이디어 ${ideas.length - 5}건 더 보기`));
+  if (done.length) list.append(h('h3', { class: 'sec toggle', onclick: () => { showDone = !showDone; render(); } },
+    (showDone ? '▾ ' : '▸ ') + `완료 ${done.length}건`), ...(showDone ? done.map(todoCard) : []));
+  list.append(h('h3', { class: 'sec' }, '예정된 기능'),
+    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '일정'), ' (2단계): 구글 캘린더 연동 후 오늘의 일정이 표시됩니다.')),
+    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '아침 브리핑'), ' (3단계): 날씨, 증시, 오늘 할 일 요약이 표시됩니다.')));
+}
+
+function renderTodos(list) {
+  const { all, dated, undated, done } = todoGroups();
   if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
   if (dated.length) list.append(h('h3', { class: 'sec' }, '기한 있음'), ...dated.map(todoCard));
   if (undated.length) list.append(h('h3', { class: 'sec' }, '기한 없음'), ...undated.map(todoCard));
@@ -214,17 +255,9 @@ function renderTodos(list) {
 }
 
 function renderIdeas(list) {
-  const items = view('ideas').slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const items = sortedIdeas();
   if (!items.length) list.append(h('div', { class: 'empty' }, '아이디어가 없습니다. 위에 한 줄로 적어 보세요.'));
-  for (const i of items) {
-    list.append(h('div', { class: 'card' },
-      h('div', { class: 'body' },
-        h('span', { class: 'text' }, i.text),
-        i.summary && h('div', { class: 'sub' }, '요약: ' + i.summary),
-        (i.source === 'claude') && h('div', { class: 'meta' }, h('span', { class: 'chip claude' }, 'Claude'))),
-      h('div', { class: 'acts' },
-        h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + i.text)) mutate({ file: 'ideas', type: 'delete', id: i.id }); } }, '✕'))));
-  }
+  list.append(...items.map(ideaCard));
 }
 
 function render() {
@@ -232,11 +265,13 @@ function render() {
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const form = $('#addForm'), list = $('#list');
   form.hidden = tab === 'events';
-  $('#addText').placeholder = tab === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
-  form.querySelector('.row').toggleAttribute('data-hide-due', tab !== 'todos');
+  $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
+  form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
+  document.querySelectorAll('#kind button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
   if (editingId && document.activeElement && list.contains(document.activeElement)) return;  // 입력 중에는 목록을 다시 그리지 않음
   list.replaceChildren();
   if (!cfg) list.append(h('div', { class: 'empty' }, '⚙ 설정에서 저장소와 토큰을 입력하세요.'));
+  else if (tab === 'all') renderDashboard(list);
   else if (tab === 'todos') renderTodos(list);
   else if (tab === 'ideas') renderIdeas(list);
   else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
@@ -249,19 +284,25 @@ $('#addForm').addEventListener('submit', (e) => {
   const input = $('#addText'), text = input.value.trim();
   if (!text) return;
   const at = nowISO();
-  if (tab === 'todos') {
+  if (kind === 'todos') {
     mutate({ file: 'todos', type: 'add', item: { id: uid('t'), text, done: false, due: $('#addDue').value || null,
       source: 'me', created_at: at, updated_at: at, done_at: null } });
     $('#addDue').value = '';
-  } else if (tab === 'ideas') {
+  } else {
     mutate({ file: 'ideas', type: 'add', item: { id: uid('i'), text, summary: '', source: 'me', created_at: at } });
   }
   input.value = ''; input.focus();
 });
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('.tab'); if (!b) return;
-  tab = b.dataset.tab; editingId = null; render();
+  tab = b.dataset.tab; editingId = null;
+  if (tab === 'todos' || tab === 'ideas') kind = tab;   // 전체 탭에서는 마지막으로 고른 종류 유지
+  render();
   if (tab !== 'events') $('#addText').focus();
+});
+$('#kind').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  kind = b.dataset.kind; render(); $('#addText').focus();
 });
 $('#syncBtn').addEventListener('click', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });

@@ -13,7 +13,8 @@
 <body>
 <header>
   <nav id="tabs">
-    <button data-tab="todos" class="tab active">할 일</button>
+    <button data-tab="all" class="tab active">전체</button>
+    <button data-tab="todos" class="tab">할 일</button>
     <button data-tab="ideas" class="tab">아이디어</button>
     <button data-tab="events" class="tab">일정</button>
   </nav>
@@ -28,7 +29,12 @@
 <form id="addForm" autocomplete="off">
   <input id="addText" type="text" placeholder="할 일을 입력하세요" enterkeyhint="done" autofocus>
   <div class="row">
+    <div id="kind" role="group" aria-label="종류">
+      <button type="button" data-kind="todos" class="on">할 일</button>
+      <button type="button" data-kind="ideas">아이디어</button>
+    </div>
     <label id="dueWrap">기한 <input id="addDue" type="date"></label>
+    <span class="grow"></span>
     <button type="submit" class="primary">추가</button>
   </div>
 </form>

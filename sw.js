@@ -1,5 +1,5 @@
 // 앱 껍데기만 캐시한다. GitHub API 응답(개인 데이터)은 절대 캐시하지 않는다.
-const V = 'ma-v1';
+const V = 'ma-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
