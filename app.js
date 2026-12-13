@@ -285,6 +285,9 @@ function sysPrompt() {
 할 일과 아이디어는 도구로 관리합니다. 추가와 수정은 요청대로 바로 처리하고, 처리한 내용을 한두 줄로 알립니다.
 삭제는 무엇을 지울지 먼저 사용자에게 확인하고, 사용자가 동의한 뒤에만 실행합니다.
 모르는 내용은 추측하지 말고 물어봅니다. id는 사용자에게 보여 주지 않습니다.
+답변은 마크다운(굵게, 목록)을 써도 됩니다. 길게 늘어놓지 말고 핵심만 씁니다.
+사진이 첨부되면 내용을 읽어 일정이나 할 일 후보를 "날짜 - 내용" 목록으로 먼저 보여 주고, 사용자가 확인한 뒤에 추가합니다. 글자가 불확실하면 추측하지 말고 물어봅니다.
+일정 기능은 아직 없으므로, 날짜가 있는 일정은 기한이 있는 할 일로 추가하고 시간이 있으면 내용 앞에 적습니다 (예: "14:00 치과").
 
 [미완료 할 일] ${JSON.stringify(todos)}
 [아이디어] ${JSON.stringify(ideas)}`;
@@ -335,45 +338,230 @@ function orError(res, data) {
   return '오류: ' + (data?.error?.message || 'HTTP ' + res.status);
 }
 
-async function askAssistant(userText) {
-  chat.push({ role: 'user', content: userText });
-  chatBusy = true; saveChat(); render();
+/* ---------- 마크다운 (외부 라이브러리 없이, HTML은 먼저 이스케이프) ---------- */
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function inlineMd(s) {   // s 는 이미 이스케이프된 문자열
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return '\u0000' + (codes.length - 1) + '\u0000'; });
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + codes[i] + '</code>');
+}
+function md(src) {
+  const lines = String(src).replace(/\r/g, '').split('\n');
+  const LI = /^\s*([-*•]|\d+[.)])\s+(.*)$/;
+  const isSep = (l) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l || '') && (l || '').includes('-');
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => inlineMd(esc(c.trim())));
+  let out = '', i = 0, para = [], m;
+  const flush = () => { if (para.length) { out += '<p>' + para.map((l) => inlineMd(esc(l))).join('<br>') + '</p>'; para = []; } };
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^```/.test(l)) {
+      flush(); const code = []; i++;
+      while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
+      i++; out += '<pre><code>' + esc(code.join('\n')) + '</code></pre>'; continue;
+    }
+    if (!l.trim()) { flush(); i++; continue; }
+    if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { flush(); out += '<h4>' + inlineMd(esc(m[2])) + '</h4>'; i++; continue; }
+    if (/^\s*([-*_])\1{2,}\s*$/.test(l)) { flush(); out += '<hr>'; i++; continue; }
+    if (l.includes('|') && isSep(lines[i + 1])) {
+      flush(); const head = cells(l); i += 2; const rows = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(cells(lines[i++]));
+      out += '<div class="tbl"><table><thead><tr>' + head.map((c) => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' +
+        rows.map((r) => '<tr>' + r.map((c) => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+      continue;
+    }
+    if (/^\s*>\s?/.test(l)) {
+      flush(); const q = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
+      out += '<blockquote>' + q.map((x) => inlineMd(esc(x))).join('<br>') + '</blockquote>'; continue;
+    }
+    if ((m = l.match(LI))) {
+      flush(); const ordered = /\d/.test(m[1]); const items = [];
+      while (i < lines.length && (m = lines[i].match(LI))) { items.push(inlineMd(esc(m[2]))); i++; }
+      out += (ordered ? '<ol>' : '<ul>') + items.map((x) => '<li>' + x + '</li>').join('') + (ordered ? '</ol>' : '</ul>'); continue;
+    }
+    para.push(l); i++;
+  }
+  flush(); return out;
+}
+
+/* ---------- 사진 첨부 ---------- */
+const MAX_IMGS = 4;
+const PHOTO_DEFAULT = '이 사진에서 일정과 할 일을 찾아서 정리해줘. 추가하기 전에 목록을 먼저 보여 주고 확인받아줘.';
+let pending = [];   // 아직 전송하지 않은 첨부 사진 (data URL)
+
+async function loadBitmap(file) {
+  if (window.createImageBitmap) { try { return await createImageBitmap(file); } catch {} }
+  return new Promise((resolve, reject) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(u); resolve(im); };
+    im.onerror = reject; im.src = u;
+  });
+}
+async function toDataUrl(file) {   // 긴 변 1800px 이하 JPEG 로 줄여서 전송량과 비용을 아낀다
+  const bmp = await loadBitmap(file);
+  const sc = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * sc)); c.height = Math.max(1, Math.round(bmp.height * sc));
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function addFiles(files) {
+  const imgs = [...files].filter((f) => f.type && f.type.startsWith('image/'));
+  let skipped = 0;
+  for (const f of imgs) {
+    if (pending.length >= MAX_IMGS) { skipped++; continue; }
+    try { pending.push(await toDataUrl(f)); } catch { skipped++; }
+  }
+  renderPreviews();
+  if (skipped) alert(`사진은 최대 ${MAX_IMGS}장까지 첨부할 수 있고, 읽을 수 없는 파일은 제외됩니다. (제외 ${skipped}장)`);
+}
+function renderPreviews() {
+  const box = $('#previews');
+  box.hidden = !pending.length;
+  box.replaceChildren(...pending.map((u, idx) => h('div', { class: 'thumb' },
+    h('img', { src: u, alt: '첨부 사진' }),
+    h('button', { type: 'button', 'aria-label': '첨부 취소', onclick: () => { pending.splice(idx, 1); renderPreviews(); } }, '✕'))));
+}
+async function importShared() {   // 공유 메뉴(서비스 워커)가 맡겨 둔 사진과 텍스트를 가져온다
   try {
-    const msgs = [{ role: 'system', content: sysPrompt() },
-      ...chat.filter((m) => !m.error).slice(-20).map((m) => ({ role: m.role, content: m.content }))];
+    const cache = await caches.open('ma-share');
+    const files = []; let text = '';
+    for (const req of await cache.keys()) {
+      const res = await cache.match(req);
+      if (res) {
+        if (req.url.includes('__shared_text')) text = await res.text();
+        else if (req.url.includes('__shared/')) { const b = await res.blob(); files.push(new File([b], 'shared', { type: b.type })); }
+      }
+      await cache.delete(req);
+    }
+    tab = 'chat'; render();
+    if (text) $('#chatText').value = text;
+    await addFiles(files);
+  } catch {}
+  history.replaceState(null, '', location.pathname);
+}
+
+/* ---------- 대화 (스트리밍) ---------- */
+let liveText = '', liveEl = null, liveRaf = 0;
+const nearBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 140;
+function paintLive() {
+  if (liveRaf) return;
+  liveRaf = requestAnimationFrame(() => {
+    liveRaf = 0;
+    if (!liveEl || !liveEl.isConnected) return;
+    const stick = nearBottom();
+    if (liveText) { liveEl.className = 'bubble md'; liveEl.innerHTML = md(liveText); }
+    else { liveEl.className = 'bubble thinking'; liveEl.textContent = '생각 중…'; }
+    if (stick) window.scrollTo(0, document.body.scrollHeight);
+  });
+}
+
+function apiHistory() {   // 사진은 최근 2번의 질문까지만 다시 보낸다 (비용 절약)
+  let withImg = 0;
+  return chat.filter((m) => !m.error).slice(-20).reverse().map((m) => {
+    let content = m.content;
+    if (m.role === 'user' && m.imgs?.length) {
+      if (withImg++ < 2) content = [{ type: 'text', text: m.content }, ...m.imgs.map((u) => ({ type: 'image_url', image_url: { url: u } }))];
+      else content = m.content + `\n[사진 ${m.imgs.length}장 첨부됨]`;
+    } else if (m.role === 'user' && m.nimg) content = m.content + `\n[사진 ${m.nimg}장 첨부됨]`;
+    return { role: m.role, content };
+  }).reverse();
+}
+
+async function streamStep(msgs) {
+  let res;
+  try {
+    res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
+      body: JSON.stringify({ model: or.model || DEFAULT_MODEL, messages: msgs, tools: TOOLS, max_tokens: 2000, stream: true }),
+    });
+  } catch { throw new Error('오프라인이거나 네트워크 오류입니다'); }
+  if (!res.ok) { let d = null; try { d = await res.json(); } catch {} throw new Error(orError(res, d)); }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', content = ''; const calls = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;                    // ": OPENROUTER PROCESSING" 같은 주석 줄은 무시
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let j; try { j = JSON.parse(payload); } catch { continue; }
+        if (j.error) throw new Error('오류: ' + (j.error.message || '스트림 오류'));
+        const d = j.choices?.[0]?.delta; if (!d) continue;
+        if (d.content) { content += d.content; liveText = content; paintLive(); }
+        for (const tc of d.tool_calls || []) {
+          const c = calls[tc.index ?? 0] || (calls[tc.index ?? 0] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+          if (tc.id) c.id = tc.id;
+          if (tc.function?.name) c.function.name += tc.function.name;
+          if (tc.function?.arguments) c.function.arguments += tc.function.arguments;
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof TypeError) throw new Error('연결이 끊어졌습니다. 다시 시도하세요');
+    throw e;
+  }
+  return { content, tool_calls: calls.filter(Boolean) };
+}
+
+async function askAssistant(userText, imgs = []) {
+  chat.push({ role: 'user', content: userText, imgs });
+  chatBusy = true; liveText = ''; saveChat(); render();
+  try {
+    const msgs = [{ role: 'system', content: sysPrompt() }, ...apiHistory()];
     const actions = [];
     for (let step = 0; step < 6; step++) {
-      let res, data;
-      try {
-        res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
-          body: JSON.stringify({ model: or.model || DEFAULT_MODEL, messages: msgs, tools: TOOLS, max_tokens: 1500 }),
-        });
-      } catch { throw new Error('오프라인이거나 네트워크 오류입니다'); }
-      try { data = await res.json(); } catch { data = null; }
-      if (!res.ok) throw new Error(orError(res, data));
-      const msg = data?.choices?.[0]?.message;
-      if (!msg) throw new Error('응답을 받지 못했습니다: ' + (data?.error?.message || ''));
-      if (msg.tool_calls?.length) {
-        msgs.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
-        for (const tc of msg.tool_calls) {
+      const r = await streamStep(msgs);
+      liveText = '';
+      if (r.tool_calls.length) {
+        msgs.push({ role: 'assistant', content: r.content || null, tool_calls: r.tool_calls });
+        for (const tc of r.tool_calls) {
           let args = {}; try { args = JSON.parse(tc.function.arguments || '{}'); } catch {}
           msgs.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(execTool(tc.function.name, args, actions)) });
         }
         continue;
       }
-      chat.push({ role: 'assistant', content: msg.content || '(응답 없음)', actions });
+      chat.push({ role: 'assistant', content: r.content || '(응답 없음)', actions });
       return;
     }
     chat.push({ role: 'assistant', content: '처리 단계가 너무 많아 중단했습니다.', error: true });
   } catch (e) {
     chat.push({ role: 'assistant', content: e.message, error: true });
   } finally {
-    chatBusy = false; saveChat(); render();
+    chatBusy = false; liveText = ''; saveChat(); render();
   }
 }
-const saveChat = () => lsSet(LS.chat, chat.slice(-60));
+// 사진 원본은 저장하지 않고(용량), 장수만 남긴다
+const saveChat = () => lsSet(LS.chat, chat.slice(-60).map((m) => (m.imgs?.length ? { ...m, imgs: undefined, nimg: m.imgs.length } : m)));
+
+const QUICK = [
+  ['오늘 할 일 정리', '오늘 해야 할 일과 기한이 지난 일을 우선순위 순으로 정리해줘.'],
+  ['이번 주 기한', '오늘부터 7일 이내에 기한이 있는 할 일을 날짜순으로 보여줘.'],
+  ['기한 없는 일', '기한이 없는 할 일 중에서 기한을 정하면 좋을 것들을 골라 날짜를 제안해줘.'],
+  ['아이디어 정리', '아이디어 메모를 비슷한 것끼리 묶어서 한 줄씩 정리해줘.'],
+];
+function buildChips() {
+  $('#chips').replaceChildren(
+    h('button', { type: 'button', onclick: () => $('#fileInput').click() }, '📷 사진으로 정리'),
+    ...QUICK.map(([label, prompt]) => h('button', { type: 'button', onclick: () => {
+      if (chatBusy || !or.key) return;
+      const imgs = pending; pending = []; renderPreviews(); askAssistant(prompt, imgs);
+    } }, label)));
+}
 
 function renderChat(list) {
   if (!or.key) {
@@ -381,13 +569,23 @@ function renderChat(list) {
     return;
   }
   if (chat.length) list.append(h('button', { class: 'clearchat', onclick: () => { if (confirm('대화 내용을 지울까요?')) { chat = []; saveChat(); render(); } } }, '대화 지우기'));
-  else list.append(h('div', { class: 'empty' }, '무엇이든 말해 보세요.\n예: "내일까지 보고서 초안 추가해줘", "오늘 할 일 정리해줘"'));
+  else list.append(h('div', { class: 'empty' }, '무엇이든 말해 보세요.\n아래 버튼을 누르거나, 📎로 스크린샷과 사진을 첨부할 수 있어요.\n(공유 메뉴에서 "나만의 비서"로 바로 보내도 됩니다)'));
   for (const m of chat) {
-    list.append(h('div', { class: 'msg ' + m.role + (m.error ? ' error' : '') },
-      h('div', { class: 'bubble' }, m.content,
-        m.actions?.length && h('div', { class: 'acts-log' }, m.actions.map((a) => h('span', {}, a))))));
+    const b = h('div', { class: 'bubble' });
+    if (m.role === 'assistant' && !m.error) { b.classList.add('md'); b.innerHTML = md(m.content); }
+    else {
+      if (m.imgs?.length) b.append(h('div', {}, m.imgs.map((u) => h('img', { class: 'att', src: u, alt: '첨부 사진' }))));
+      else if (m.nimg) b.append(h('div', { class: 'nimg' }, `📷 사진 ${m.nimg}장`));
+      b.append(m.content);
+    }
+    if (m.actions?.length) b.append(h('div', { class: 'acts-log' }, m.actions.map((a) => h('span', {}, a))));
+    list.append(h('div', { class: 'msg ' + m.role + (m.error ? ' error' : '') }, b));
   }
-  if (chatBusy) list.append(h('div', { class: 'msg assistant' }, h('div', { class: 'bubble' }, '생각 중…')));
+  if (chatBusy) {
+    liveEl = h('div', { class: 'bubble thinking' }, '생각 중…');
+    list.append(h('div', { class: 'msg assistant' }, liveEl));
+    paintLive();
+  }
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
 }
 
@@ -438,11 +636,28 @@ $('#tabs').addEventListener('click', (e) => {
 });
 $('#chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const box = $('#chatText'), text = box.value.trim();
-  if (!text || chatBusy) return;
+  if (chatBusy) return;
+  const box = $('#chatText');
+  let text = box.value.trim();
+  if (!text && !pending.length) return;
+  if (!text) text = PHOTO_DEFAULT;                       // 사진만 보내면 일정/할 일 정리를 요청
+  const imgs = pending; pending = []; renderPreviews();
   box.value = ''; box.style.height = 'auto';
-  askAssistant(text);
+  askAssistant(text, imgs);
 });
+$('#attachBtn').addEventListener('click', () => $('#fileInput').click());
+$('#fileInput').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
+document.addEventListener('paste', (e) => {              // 복사한 스크린샷 붙여넣기 (Ctrl+V)
+  if (tab !== 'chat') return;
+  const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+document.addEventListener('dragover', (e) => { if (tab === 'chat') e.preventDefault(); });
+document.addEventListener('drop', (e) => {              // 사진 끌어다 놓기
+  if (tab !== 'chat') return;
+  e.preventDefault(); addFiles(e.dataTransfer?.files || []);
+});
+new ResizeObserver(() => document.body.style.setProperty('--chat-h', $('#chatForm').offsetHeight + 'px')).observe($('#chatForm'));
 $('#chatText').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'; });
 $('#chatText').addEventListener('keydown', (e) => {   // PC에서는 Enter 전송, Shift+Enter 줄바꿈 (핸드폰은 전송 버튼)
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover: hover)').matches) { e.preventDefault(); $('#chatForm').requestSubmit(); }
@@ -500,6 +715,8 @@ $('#cfgForm').addEventListener('submit', async (e) => {
 
 /* ---------- 시작 ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+buildChips();
 render();
 if (cfg) flush(); else openCfg();
-$('#addText').focus();
+if (location.search.includes('shared=1')) importShared();   // 공유 메뉴로 열린 경우
+else $('#addText').focus();

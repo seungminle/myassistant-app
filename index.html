@@ -43,8 +43,14 @@
 <main id="list"></main>
 
 <form id="chatForm" autocomplete="off" hidden>
-  <textarea id="chatText" rows="1" placeholder="비서에게 말하기"></textarea>
-  <button type="submit" class="primary" id="chatSend">전송</button>
+  <div id="chips"></div>
+  <div id="previews" hidden></div>
+  <div class="inputrow">
+    <button type="button" id="attachBtn" class="icon" aria-label="사진 첨부" title="사진 첨부">📎</button>
+    <textarea id="chatText" rows="1" placeholder="비서에게 말하기"></textarea>
+    <button type="submit" class="primary" id="chatSend">전송</button>
+  </div>
+  <input type="file" id="fileInput" accept="image/*" multiple hidden>
 </form>
 
 <dialog id="cfgDialog">
