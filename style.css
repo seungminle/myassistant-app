@@ -10,7 +10,7 @@ header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-c
   background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 0 8px}
 #tabs{display:flex;gap:6px}
 .tab{border:0;background:transparent;font:inherit;font-size:15px;font-weight:600;color:var(--muted);
-  padding:8px 10px;border-radius:20px;white-space:nowrap}
+  padding:8px 8px;border-radius:20px;white-space:nowrap}
 #tabs{gap:2px}
 .tab.active{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .tab[data-tab=events]{opacity:.55}
@@ -36,6 +36,24 @@ button.icon.spin{animation:spin 1s linear infinite}
 #kind{display:flex;background:#f1f3f4;border-radius:18px;padding:2px}
 #kind button{border:0;background:transparent;font:inherit;font-size:14px;color:var(--muted);padding:6px 12px;border-radius:16px}
 #kind button.on{background:#fff;color:var(--text);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+body.chat{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+#chatForm{position:fixed;left:0;right:0;bottom:0;max-width:640px;margin:0 auto;display:flex;gap:8px;align-items:flex-end;
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg)}
+#chatForm[hidden]{display:none}
+#chatText{flex:1;font:inherit;font-size:16px;border:0;outline:0;border-radius:20px;padding:10px 14px;resize:none;
+  max-height:120px;box-shadow:0 1px 3px rgba(0,0,0,.2);background:#fff;color:var(--text)}
+#chatSend{height:42px}
+#chatSend:disabled{opacity:.5}
+.msg{display:flex;margin:8px 0}
+.msg.user{justify-content:flex-end}
+.bubble{max-width:86%;padding:9px 13px;border-radius:16px;line-height:1.5;white-space:pre-wrap;word-break:break-word;
+  background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.msg.user .bubble{background:#fde293}
+.msg.error .bubble{background:#fce8e6;color:#a50e0e}
+.acts-log{margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.acts-log span{font-size:12px;color:var(--claude);background:#ede7fb;border-radius:8px;padding:2px 8px}
+.clearchat{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;padding:4px;display:block;margin-left:auto}
+dialog hr{border:0;border-top:1px solid var(--line);margin:16px 0 4px}
 .sum{font-size:14px;color:var(--muted);margin:2px 4px 0}
 .empty.small{padding:10px 0;font-size:13px}
 .more{border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;padding:6px 4px;width:100%;text-align:center}
@@ -66,7 +84,7 @@ h3.sec.toggle{cursor:pointer;user-select:none}
 .acts{display:flex;flex:none}
 .acts button{border:0;background:transparent;color:var(--muted);font-size:18px;width:36px;height:36px;border-radius:50%}
 .acts button:active{background:rgba(0,0,0,.08)}
-.empty{text-align:center;color:var(--muted);padding:40px 0;font-size:15px}
+.empty{white-space:pre-line;text-align:center;color:var(--muted);padding:40px 0;font-size:15px}
 
 .editform{flex:1;display:flex;flex-direction:column;gap:8px}
 .editform input[type=text]{font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px}

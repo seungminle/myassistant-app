@@ -16,6 +16,7 @@
     <button data-tab="all" class="tab active">전체</button>
     <button data-tab="todos" class="tab">할 일</button>
     <button data-tab="ideas" class="tab">아이디어</button>
+    <button data-tab="chat" class="tab">비서</button>
     <button data-tab="events" class="tab">일정</button>
   </nav>
   <div class="hbtns">
@@ -41,6 +42,11 @@
 
 <main id="list"></main>
 
+<form id="chatForm" autocomplete="off" hidden>
+  <textarea id="chatText" rows="1" placeholder="비서에게 말하기"></textarea>
+  <button type="submit" class="primary" id="chatSend">전송</button>
+</form>
+
 <dialog id="cfgDialog">
   <form method="dialog" id="cfgForm">
     <h2>설정</h2>
@@ -50,6 +56,14 @@
     </label>
     <label>토큰
       <input id="cfgToken" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="github_pat_...">
+    </label>
+    <hr>
+    <p class="hint"><b>비서 채팅</b> (선택): OpenRouter 키를 넣으면 비서 탭에서 대화하며 할 일을 관리할 수 있습니다. 대화할 때 할 일과 아이디어 내용이 OpenRouter와 모델 제공사로 전송됩니다. 키에는 반드시 사용 한도(크레딧 제한)를 걸어 두세요.</p>
+    <label>OpenRouter 키
+      <input id="cfgOrKey" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="sk-or-...">
+    </label>
+    <label>모델
+      <input id="cfgOrModel" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="anthropic/claude-sonnet-5.5">
     </label>
     <p id="cfgErr" class="err" hidden></p>
     <div class="row">
