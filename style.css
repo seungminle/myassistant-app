@@ -137,3 +137,13 @@ dialog .row{display:flex;align-items:center;gap:8px;margin-top:16px}
 dialog .row button:not(.primary):not(.danger){border:0;background:transparent;color:var(--muted);padding:8px 10px}
 .hint{font-size:13px;color:var(--muted);line-height:1.5;margin:4px 0}
 .err{color:var(--danger);font-size:13px;margin:10px 0 0}
+
+.muted{color:var(--muted)}
+.card.wx{display:block}
+.wxbox{width:100%}
+.wxnow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wxic{font-size:28px}
+.wxt{font-size:24px}
+.wxdays{display:flex;gap:6px;margin-top:8px}
+.wxday{flex:1;background:var(--soft);border-radius:8px;padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:2px}
+.wxair{font-size:13px;margin-top:6px}

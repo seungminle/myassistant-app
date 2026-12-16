@@ -6,7 +6,7 @@
  */
 const API = 'https://api.github.com';
 const FILES = { todos: 'data/todos.json', ideas: 'data/ideas.json' };
-const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat' };
+const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx' };
 const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5';
 
 const $ = (s) => document.querySelector(s);
@@ -224,7 +224,42 @@ function ideaCard(i) {
 }
 const sortedIdeas = () => view('ideas').slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
 
+
+/* ---------- 날씨 (대전, Open-Meteo: 키 없이 사용) ---------- */
+const WX_CODE = (c) => c === 0 ? ['☀️', '맑음'] : c <= 2 ? ['🌤️', '구름 조금'] : c === 3 ? ['☁️', '흐림'] : c <= 48 ? ['🌫️', '안개']
+  : c <= 57 ? ['🌦️', '이슬비'] : c <= 67 ? ['🌧️', '비'] : c <= 77 ? ['❄️', '눈'] : c <= 82 ? ['🌧️', '소나기'] : c <= 86 ? ['❄️', '눈보라'] : ['⛈️', '뇌우'];
+const dust = (v, lim) => v == null ? '-' : v <= lim[0] ? '좋음' : v <= lim[1] ? '보통' : v <= lim[2] ? '나쁨' : '매우나쁨';
+let wx = lsGet(LS.wx, null);   // { t: 갱신시각(ms), d: 데이터 }
+async function loadWeather(force) {
+  if (!force && wx && Date.now() - wx.t < 30 * 60 * 1000) return;
+  try {
+    const [w, a] = await Promise.all([
+      fetch('https://api.open-meteo.com/v1/forecast?latitude=36.35&longitude=127.38&timezone=Asia%2FSeoul&forecast_days=3'
+        + '&current=temperature_2m,apparent_temperature,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max').then((r) => r.json()),
+      fetch('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=36.35&longitude=127.38&timezone=Asia%2FSeoul&current=pm10,pm2_5').then((r) => r.json()).catch(() => null),
+    ]);
+    if (!w.current) throw new Error('no data');
+    wx = { t: Date.now(), d: { w, a } }; lsSet(LS.wx, wx);
+  } catch { if (!wx) wx = { t: 0, d: null, fail: true }; }
+  if (tab === 'all' || tab === 'todos') render();
+}
+function weatherCard() {
+  if (!wx?.d) return h('div', { class: 'card wx' }, h('span', { class: 'muted' }, wx?.fail ? '날씨를 불러오지 못했습니다' : '날씨 불러오는 중…'));
+  const { w, a } = wx.d, c = w.current, dl = w.daily;
+  const [ic, nm] = WX_CODE(c.weather_code);
+  const day = (i, label) => { const [e] = WX_CODE(dl.weather_code[i]);
+    return h('div', { class: 'wxday' }, h('span', {}, `${label} ${e}`), h('b', {}, `${Math.round(dl.temperature_2m_min[i])}° / ${Math.round(dl.temperature_2m_max[i])}°`), h('span', { class: 'muted' }, `비 ${dl.precipitation_probability_max[i] ?? 0}%`)); };
+  const air = a?.current ? `미세먼지 ${dust(a.current.pm10, [30, 80, 150])} · 초미세 ${dust(a.current.pm2_5, [15, 35, 75])}` : '';
+  const rain = dl.precipitation_probability_max[0] >= 50 ? ' · ☂️ 우산 챙기세요' : '';
+  return h('div', { class: 'card wx' }, h('div', { class: 'wxbox' },
+    h('div', { class: 'wxnow' }, h('span', { class: 'wxic' }, ic), h('span', {}, h('b', { class: 'wxt' }, `${Math.round(c.temperature_2m)}°`), ` 대전 ${nm}`),
+      h('span', { class: 'muted' }, `체감 ${Math.round(c.apparent_temperature)}°${rain}`)),
+    h('div', { class: 'wxdays' }, day(0, '오늘'), day(1, '내일'), day(2, '모레')),
+    air ? h('div', { class: 'muted wxair' }, air) : ''));
+}
+
 function renderDashboard(list) {
+  list.append(weatherCard());
   const { dated, undated, done } = todoGroups();
   const t = todayStr();
   const due = dated.filter((x) => x.due <= t).length;
@@ -243,10 +278,11 @@ function renderDashboard(list) {
     (showDone ? '▾ ' : '▸ ') + `완료 ${done.length}건`), ...(showDone ? done.map(todoCard) : []));
   list.append(h('h3', { class: 'sec' }, '예정된 기능'),
     h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '일정'), ' (2단계): 구글 캘린더 연동 후 오늘의 일정이 표시됩니다.')),
-    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '아침 브리핑'), ' (3단계): 날씨, 증시, 오늘 할 일 요약이 표시됩니다.')));
+    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '아침 브리핑'), ' (3단계): 날씨는 완료, 증시 요약이 이어서 추가됩니다.')));
 }
 
 function renderTodos(list) {
+  list.append(weatherCard());
   const { all, dated, undated, done } = todoGroups();
   if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
   if (dated.length) list.append(h('h3', { class: 'sec' }, '기한 있음'), ...dated.map(todoCard));
@@ -720,6 +756,8 @@ $('#cfgForm').addEventListener('submit', async (e) => {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 buildChips();
 render();
+loadWeather();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWeather(); });
 if (cfg) flush(); else openCfg();
 if (location.search.includes('shared=1')) importShared();   // 공유 메뉴로 열린 경우
 else $('#addText').focus();
