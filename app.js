@@ -312,7 +312,6 @@ function renderDashboard(list) {
 }
 
 function renderTodos(list) {
-  list.append(weatherCard());
   const { all, dated, undated, done } = todoGroups();
   if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
   if (dated.length) list.append(h('h3', { class: 'sec' }, '기한 있음'), ...dated.map(todoCard));
@@ -665,7 +664,7 @@ function render() {
   $('#chatSend').disabled = chatBusy;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const form = $('#addForm'), list = $('#list');
-  form.hidden = tab === 'events' || tab === 'chat' || tab === 'brief';
+  form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'brief';
   $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
   form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
   document.querySelectorAll('#kind button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
@@ -703,7 +702,7 @@ $('#tabs').addEventListener('click', (e) => {
   render();
   if (tab === 'brief') { loadVideos(); loadWeather(); }
   if (tab === 'chat') { if (or.key) $('#chatText').focus(); }
-  else if (tab !== 'events' && tab !== 'brief') $('#addText').focus();
+  else if (tab === 'todos' || tab === 'ideas') $('#addText').focus();
 });
 $('#chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
