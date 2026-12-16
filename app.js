@@ -19,7 +19,7 @@ let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않�
 let or = lsGet(LS.or, { key: '', model: DEFAULT_MODEL });   // OpenRouter 키/모델 (이 기기에만 저장)
 let chat = lsGet(LS.chat, []);                               // [{role, content, actions?, error?}]
 let chatBusy = false;
-let tab = 'all';          // all | todos | ideas | chat | events
+let tab = 'todos';          // all | todos | ideas | chat | events
 let kind = 'todos';       // 입력창이 추가할 종류: todos | ideas
 let syncing = false;
 let lastError = '';
@@ -283,6 +283,7 @@ function sysPrompt() {
   return `당신은 사용자의 개인 비서입니다. 한국어로 짧고 분명하게 답합니다.
 오늘은 ${todayStr()} ${wd}입니다. "내일", "다음 주 월요일" 같은 표현은 이 날짜 기준으로 YYYY-MM-DD로 계산합니다.
 할 일과 아이디어는 도구로 관리합니다. 추가와 수정은 요청대로 바로 처리하고, 처리한 내용을 한두 줄로 알립니다.
+웹 검색 결과가 제공되면 활용하고, 출처가 있으면 함께 알립니다.
 삭제는 무엇을 지울지 먼저 사용자에게 확인하고, 사용자가 동의한 뒤에만 실행합니다.
 모르는 내용은 추측하지 말고 물어봅니다. id는 사용자에게 보여 주지 않습니다.
 답변은 마크다운(굵게, 목록)을 써도 됩니다. 길게 늘어놓지 말고 핵심만 씁니다.
@@ -482,7 +483,7 @@ async function streamStep(msgs) {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
-      body: JSON.stringify({ model: or.model || DEFAULT_MODEL, messages: msgs, tools: TOOLS, max_tokens: 2000, stream: true }),
+      body: JSON.stringify({ model: or.model || DEFAULT_MODEL, messages: msgs, tools: TOOLS, max_tokens: 2000, stream: true, ...(or.web !== false ? { plugins: [{ id: 'web', max_results: 3 }] } : {}) }),
     });
   } catch { throw new Error('오프라인이거나 네트워크 오류입니다'); }
   if (!res.ok) { let d = null; try { d = await res.json(); } catch {} throw new Error(orError(res, d)); }
@@ -554,9 +555,11 @@ const QUICK = [
   ['기한 없는 일', '기한이 없는 할 일 중에서 기한을 정하면 좋을 것들을 골라 날짜를 제안해줘.'],
   ['아이디어 정리', '아이디어 메모를 비슷한 것끼리 묶어서 한 줄씩 정리해줘.'],
 ];
+const webLabel = () => (or.web === false ? '🌐 웹검색 꺼짐' : '🌐 웹검색 켜짐');
 function buildChips() {
   $('#chips').replaceChildren(
     h('button', { type: 'button', onclick: () => $('#fileInput').click() }, '📷 사진으로 정리'),
+    h('button', { type: 'button', onclick: (e) => { or.web = or.web === false; lsSet(LS.or, or); e.currentTarget.textContent = webLabel(); } }, webLabel()),
     ...QUICK.map(([label, prompt]) => h('button', { type: 'button', onclick: () => {
       if (chatBusy || !or.key) return;
       const imgs = pending; pending = []; renderPreviews(); askAssistant(prompt, imgs);
@@ -708,7 +711,7 @@ $('#cfgForm').addEventListener('submit', async (e) => {
   } catch (e2) { cfg = prev; return fail(errMsg(e2)); }
   if (prev && prev.repo !== repo) { cache = { todos: { items: [], sha: null }, ideas: { items: [], sha: null } }; queue = []; }
   lsSet(LS.cfg, cfg); persist();
-  or = { key: $('#cfgOrKey').value.trim() || or.key, model: $('#cfgOrModel').value.trim() || DEFAULT_MODEL };
+  or = { key: $('#cfgOrKey').value.trim() || or.key, model: $('#cfgOrModel').value.trim() || DEFAULT_MODEL, web: or.web };
   lsSet(LS.or, or);
   btn.disabled = false; dlg.close(); render(); flush();
 });

@@ -7,12 +7,12 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);
-  font-family:-apple-system,"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-size:16px}
+  font-family:-apple-system,"Noto Sans KR","Malgun Gothic",system-ui,sans-serif;font-size:15px}
 body{max-width:640px;margin:0 auto;padding:0 12px calc(40px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;
   background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 0 8px}
 #tabs{display:flex;gap:6px}
-.tab{border:0;background:transparent;font:inherit;font-size:15px;font-weight:600;color:var(--muted);
+.tab{border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;color:var(--muted);
   padding:8px 8px;border-radius:20px;white-space:nowrap}
 #tabs{gap:2px}
 .tab.active{background:var(--raised);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
@@ -33,7 +33,7 @@ button.icon.spin{animation:spin 1s linear infinite}
 
 #addForm{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:14px;
   box-shadow:0 1px 3px rgba(0,0,0,.4)}
-#addForm input[type=text]{background:transparent;color:var(--text);width:100%;border:0;outline:0;font:inherit;font-size:17px;padding:6px 0}
+#addForm input[type=text]{background:transparent;color:var(--text);width:100%;border:0;outline:0;font:inherit;font-size:15px;padding:6px 0}
 #addForm .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
 #addForm .row[data-hide-due] #dueWrap{display:none}
 #kind{display:flex;background:var(--soft);border-radius:18px;padding:2px}
@@ -75,7 +75,7 @@ body.chat{padding-bottom:calc(var(--chat-h, 90px) + 12px)}
 .bubble.md th,.bubble.md td{border:1px solid var(--line);padding:4px 8px;text-align:left}
 .bubble.md th{background:var(--soft)}
 .bubble.thinking{color:var(--muted)}
-#chatText{flex:1;font:inherit;font-size:16px;border:0;outline:0;border-radius:20px;padding:10px 14px;resize:none;
+#chatText{flex:1;font:inherit;font-size:15px;border:0;outline:0;border-radius:20px;padding:10px 14px;resize:none;
   max-height:120px;box-shadow:0 1px 3px rgba(0,0,0,.4);background:var(--raised);color:var(--text)}
 #chatSend{height:42px}
 #chatSend:disabled{opacity:.5}
