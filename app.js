@@ -783,6 +783,25 @@ $('#cfgForm').addEventListener('submit', async (e) => {
   btn.disabled = false; dlg.close(); render(); flush();
 });
 
+/* ---------- 좌우로 밀어서 탭 이동 (모바일) ---------- */
+(() => {
+  let sx = 0, sy = 0, st = 0, ok = false;
+  const skip = (el) => el.closest('input, textarea, select, dialog, pre, table, #tabs, #chatForm, [contenteditable]');
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now();
+    ok = e.touches.length === 1 && !skip(e.target) && !document.querySelector('dialog[open]');
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!ok) return; ok = false;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8 || Date.now() - st > 700) return;   // 충분히 길고 가로이며 빠른 동작만
+    if (String(getSelection()).length) return;                                                      // 글자를 선택 중이면 무시
+    const tabs = [...document.querySelectorAll('#tabs .tab')], i = tabs.findIndex((b) => b.dataset.tab === tab);
+    const next = tabs[i + (dx < 0 ? 1 : -1)];                                                       // 왼쪽으로 밀면 다음 탭
+    if (next) { next.click(); next.scrollIntoView({ inline: 'center', block: 'nearest' }); window.scrollTo(0, 0); }
+  }, { passive: true });
+})();
+
 /* ---------- 시작 ---------- */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 buildChips();
