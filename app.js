@@ -6,7 +6,7 @@
  */
 const API = 'https://api.github.com';
 const FILES = { todos: 'data/todos.json', ideas: 'data/ideas.json' };
-const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx' };
+const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx', vid: 'ma_vid' };
 const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5';
 
 const $ = (s) => document.querySelector(s);
@@ -19,7 +19,7 @@ let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않�
 let or = lsGet(LS.or, { key: '', model: DEFAULT_MODEL });   // OpenRouter 키/모델 (이 기기에만 저장)
 let chat = lsGet(LS.chat, []);                               // [{role, content, actions?, error?}]
 let chatBusy = false;
-let tab = 'todos';          // all | todos | ideas | chat | events
+let tab = 'todos';          // all | todos | ideas | chat | brief | events
 let kind = 'todos';       // 입력창이 추가할 종류: todos | ideas
 let syncing = false;
 let lastError = '';
@@ -256,6 +256,36 @@ function weatherCard() {
       h('span', { class: 'muted' }, `체감 ${Math.round(c.apparent_temperature)}°${rain}`)),
     h('div', { class: 'wxdays' }, day(0, '오늘'), day(1, '내일'), day(2, '모레')),
     air ? h('div', { class: 'muted wxair' }, air) : ''));
+}
+
+/* ---------- 브리핑: 유튜브 영상 요약 (data/videos.json, 읽기 전용) ---------- */
+let vids = lsGet(LS.vid, { items: [], at: null }), vidErr = '', vidLoading = false;
+async function loadVideos() {
+  if (!cfg || vidLoading) return;
+  vidLoading = true; vidErr = '';
+  try {
+    const r = await gh(`/repos/${cfg.repo}/contents/data/videos.json`);
+    const doc = JSON.parse(b64dec(r.content));
+    vids = { items: Array.isArray(doc.items) ? doc.items : [], at: nowISO() }; lsSet(LS.vid, vids);
+  } catch (e) { vidErr = e.status === 404 ? '' : errMsg(e); }
+  vidLoading = false;
+  if (tab === 'brief') render();
+}
+function renderBrief(list) {
+  list.append(weatherCard());
+  const items = [...vids.items].sort((a, b) => b.published.localeCompare(a.published));
+  list.append(h('h3', { class: 'sec' }, `유튜브 요약 · 알상무 ${items.length}건`));
+  if (vidErr) list.append(h('div', { class: 'empty small' }, vidErr));
+  if (!items.length) list.append(h('div', { class: 'empty small' }, vidLoading ? '불러오는 중…' : '아직 요약이 없습니다'));
+  items.forEach((v, i) => {
+    const body = h('div', { class: 'bubble md vsum' });
+    body.innerHTML = v.summary ? md(v.summary) : '<i>요약 없음 (' + esc(v.status || '') + ')</i>';
+    const d = h('details', { class: 'card vid' }, h('summary', {},
+      h('span', { class: 'vt' }, v.title), h('span', { class: 'muted vd' }, v.published.slice(5, 10).replace('-', '/') + ' · '),
+      h('a', { href: v.url, target: '_blank', rel: 'noopener', class: 'vl', onclick: (e) => e.stopPropagation() }, '▶ 영상')), body);
+    if (i === 0) d.open = true;
+    list.append(d);
+  });
 }
 
 function renderDashboard(list) {
@@ -635,7 +665,7 @@ function render() {
   $('#chatSend').disabled = chatBusy;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const form = $('#addForm'), list = $('#list');
-  form.hidden = tab === 'events' || tab === 'chat';
+  form.hidden = tab === 'events' || tab === 'chat' || tab === 'brief';
   $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
   form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
   document.querySelectorAll('#kind button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
@@ -644,6 +674,7 @@ function render() {
   if (!cfg) list.append(h('div', { class: 'empty' }, '⚙ 설정에서 저장소와 토큰을 입력하세요.'));
   else if (tab === 'all') renderDashboard(list);
   else if (tab === 'chat') renderChat(list);
+  else if (tab === 'brief') renderBrief(list);
   else if (tab === 'todos') renderTodos(list);
   else if (tab === 'ideas') renderIdeas(list);
   else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
@@ -670,8 +701,9 @@ $('#tabs').addEventListener('click', (e) => {
   tab = b.dataset.tab; editingId = null;
   if (tab === 'todos' || tab === 'ideas') kind = tab;   // 전체 탭에서는 마지막으로 고른 종류 유지
   render();
+  if (tab === 'brief') { loadVideos(); loadWeather(); }
   if (tab === 'chat') { if (or.key) $('#chatText').focus(); }
-  else if (tab !== 'events') $('#addText').focus();
+  else if (tab !== 'events' && tab !== 'brief') $('#addText').focus();
 });
 $('#chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -705,7 +737,7 @@ $('#kind').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   kind = b.dataset.kind; render(); $('#addText').focus();
 });
-$('#syncBtn').addEventListener('click', flush);
+$('#syncBtn').addEventListener('click', () => { if (tab === 'brief') { loadVideos(); loadWeather(true); } else flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 window.addEventListener('online', flush);
 

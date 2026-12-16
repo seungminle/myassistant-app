@@ -147,3 +147,12 @@ dialog .row button:not(.primary):not(.danger){border:0;background:transparent;co
 .wxdays{display:flex;gap:6px;margin-top:8px}
 .wxday{flex:1;background:var(--soft);border-radius:8px;padding:6px 8px;font-size:13px;display:flex;flex-direction:column;gap:2px}
 .wxair{font-size:13px;margin-top:6px}
+
+details.card.vid{display:block;padding:0}
+details.vid summary{list-style:none;cursor:pointer;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px}
+details.vid summary::-webkit-details-marker{display:none}
+.vt{flex:1 1 100%;font-weight:600;line-height:1.35}
+.vd,.vl{font-size:12px}
+.vl{color:var(--link);text-decoration:none}
+.vsum{max-width:none;background:transparent;padding:0 12px 12px;white-space:normal}
+details.vid[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
