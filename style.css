@@ -14,7 +14,11 @@ header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-c
 #tabs{display:flex;gap:6px}
 .tab{border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;color:var(--muted);
   padding:8px 8px;border-radius:20px;white-space:nowrap}
-#tabs{gap:2px}
+#tabs{gap:0;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+#tabs .tab{flex:1 1 auto;padding:8px 4px;font-size:13px}
+.hbtns{flex:none}
+.hbtns button.icon{width:32px}
 .tab.active{background:var(--raised);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15)}
 .tab[data-tab=events]{opacity:.55}
 .hbtns{display:flex}
@@ -156,3 +160,6 @@ details.vid summary::-webkit-details-marker{display:none}
 .vl{color:var(--link);text-decoration:none}
 .vsum{max-width:none;background:transparent;padding:0 12px 12px;white-space:normal}
 details.vid[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+
+html,body{overflow-x:hidden}
+img,table,pre{max-width:100%}
