@@ -167,8 +167,8 @@ function dueChip(due) {
   const t = todayStr();
   const cls = due < t ? 'chip overdue' : due === t ? 'chip today' : 'chip';
   const [, m, d] = due.split('-');
-  const label = due === t ? '오늘' : `${+m}월 ${+d}일`;
-  return h('span', { class: cls }, (due < t ? '지남 ' : '') + label);
+  const label = due === t ? '오늘' : `${+m}/${+d}`;
+  return h('span', { class: cls, title: due < t ? '기한 지남' : '' }, label);
 }
 
 function todoCard(t) {
@@ -178,10 +178,9 @@ function todoCard(t) {
       onchange: () => mutate({ file: 'todos', type: 'update', id: t.id,
         patch: { done: !t.done, done_at: t.done ? null : nowISO() } }) }),
     h('div', { class: 'body' },
+      t.due && dueChip(t.due),
       h('span', { class: 'text', onclick: () => { editingId = t.id; render(); } }, t.text),
-      (t.due || t.source === 'claude') && h('div', { class: 'meta' },
-        t.due && dueChip(t.due),
-        t.source === 'claude' && h('span', { class: 'chip claude' }, 'Claude'))),
+      t.source === 'claude' && h('span', { class: 'chip claude' }, 'Claude')),
     h('div', { class: 'acts' },
       h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + t.text)) mutate({ file: 'todos', type: 'delete', id: t.id }); } }, '✕')));
 }

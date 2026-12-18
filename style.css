@@ -178,3 +178,8 @@ img,table,pre{max-width:100%}
 #dueBtn.set{background:var(--today-bg);color:var(--today-fg)}
 #dueWrap{margin-top:8px}
 #dueWrap[hidden]{display:none}
+
+.card.todo .body{flex-wrap:nowrap;align-items:baseline;gap:8px}
+.card.todo .body .chip{flex:none}
+.card.todo .text{flex:1 1 0;min-width:0}
+.card.todo .chip:not(.claude){min-width:38px;text-align:center}
