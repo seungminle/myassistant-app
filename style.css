@@ -39,7 +39,7 @@ button.icon.spin{animation:spin 1s linear infinite}
   box-shadow:0 1px 3px rgba(0,0,0,.4)}
 #addForm input[type=text]{background:transparent;color:var(--text);width:100%;border:0;outline:0;font:inherit;font-size:15px;padding:6px 0}
 #addForm .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
-#addForm .row[data-hide-due] #dueWrap{display:none}
+#addForm .row[data-hide-due] #dueBtn{display:none}
 #kind{display:flex;background:var(--soft);border-radius:18px;padding:2px}
 #kind button{border:0;background:transparent;font:inherit;font-size:14px;color:var(--muted);padding:6px 12px;border-radius:16px}
 #kind button.on{background:var(--raised);color:var(--text);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.2)}
@@ -173,3 +173,8 @@ img,table,pre{max-width:100%}
 .card.todo .acts button{font-size:15px;width:30px;height:30px;opacity:.55}
 .donetoggle{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;padding:14px 2px 8px;text-align:left}
 .donetoggle .chev{width:22px;text-align:center;font-size:18px;line-height:1}
+
+#dueBtn{border:0;background:var(--raised);color:var(--muted);font:inherit;font-size:14px;padding:6px 10px;border-radius:16px}
+#dueBtn.set{background:var(--today-bg);color:var(--today-fg)}
+#dueWrap{margin-top:8px}
+#dueWrap[hidden]{display:none}

@@ -23,7 +23,7 @@ let tab = 'todos';          // all | todos | ideas | chat | brief | events
 let kind = 'todos';       // 입력창이 추가할 종류: todos | ideas
 let syncing = false;
 let lastError = '';
-let showDone = false;
+let dueOpen = false, showDone = false;
 let editingId = null;
 
 /* ---------- 유틸 ---------- */
@@ -665,6 +665,10 @@ function render() {
   form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'brief';
   $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
   form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
+  const dv = $('#addDue').value;
+  $('#dueWrap').hidden = !(kind === 'todos' && (dueOpen || dv));
+  $('#dueBtn').textContent = dv ? '📅 ' + dv.slice(5).replace('-', '/') : '📅';
+  $('#dueBtn').classList.toggle('set', !!dv);
   document.querySelectorAll('#kind button').forEach((b) => b.classList.toggle('on', b.dataset.kind === kind));
   if (editingId && document.activeElement && list.contains(document.activeElement)) return;  // 입력 중에는 목록을 다시 그리지 않음
   list.replaceChildren();
@@ -678,6 +682,13 @@ function render() {
 }
 
 /* ---------- 입력 ---------- */
+$('#dueBtn').addEventListener('click', () => {
+  if ($('#addDue').value) { $('#addDue').value = ''; dueOpen = false; }      // 날짜가 있으면 한 번 더 눌러 지움
+  else { dueOpen = !dueOpen; }
+  render();
+  if (dueOpen) { const d = $('#addDue'); try { d.showPicker(); } catch { d.focus(); } }
+});
+$('#addDue').addEventListener('change', render);
 $('#addForm').addEventListener('submit', (e) => {
   e.preventDefault();
   if (!cfg) { openCfg(); return; }
@@ -687,7 +698,7 @@ $('#addForm').addEventListener('submit', (e) => {
   if (kind === 'todos') {
     mutate({ file: 'todos', type: 'add', item: { id: uid('t'), text, done: false, due: $('#addDue').value || null,
       source: 'me', created_at: at, updated_at: at, done_at: null } });
-    $('#addDue').value = '';
+    $('#addDue').value = ''; dueOpen = false;
   } else {
     mutate({ file: 'ideas', type: 'add', item: { id: uid('i'), text, summary: '', source: 'me', created_at: at } });
   }

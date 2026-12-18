@@ -35,10 +35,11 @@
       <button type="button" data-kind="todos" class="on">할 일</button>
       <button type="button" data-kind="ideas">아이디어</button>
     </div>
-    <label id="dueWrap">기한 <input id="addDue" type="date"></label>
+    <button type="button" id="dueBtn" aria-label="기한 넣기" title="기한 넣기">📅</button>
     <span class="grow"></span>
     <button type="submit" class="primary">추가</button>
   </div>
+  <label id="dueWrap" hidden>기한 <input id="addDue" type="date"></label>
 </form>
 
 <main id="list"></main>
