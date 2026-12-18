@@ -6,7 +6,7 @@
  */
 const API = 'https://api.github.com';
 const FILES = { todos: 'data/todos.json', ideas: 'data/ideas.json' };
-const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx', vid: 'ma_vid' };
+const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx', vid: 'ma_vid', dg: 'ma_dg' };
 const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5';
 
 const $ = (s) => document.querySelector(s);
@@ -19,7 +19,7 @@ let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않�
 let or = lsGet(LS.or, { key: '', model: DEFAULT_MODEL });   // OpenRouter 키/모델 (이 기기에만 저장)
 let chat = lsGet(LS.chat, []);                               // [{role, content, actions?, error?}]
 let chatBusy = false;
-let tab = 'todos';          // all | todos | ideas | chat | brief | events
+let tab = 'todos';          // all | todos(할 일+아이디어) | chat | brief | events
 let kind = 'todos';       // 입력창이 추가할 종류: todos | ideas
 let syncing = false;
 let lastError = '';
@@ -267,8 +267,49 @@ async function loadVideos() {
     vids = { items: Array.isArray(doc.items) ? doc.items : [], at: nowISO() }; lsSet(LS.vid, vids);
   } catch (e) { vidErr = e.status === 404 ? '' : errMsg(e); }
   vidLoading = false;
-  if (tab === 'brief') render();
+  if (tab === 'brief' || tab === 'all') render();
+  ensureDigest();
 }
+/* ---------- 종합 화면: 최근 24시간 브리핑 5줄 요약 (비서 키 사용, 결과는 저장해 두고 새 영상이 생길 때만 다시 만듦) ---------- */
+const DIGEST_MODEL = 'anthropic/claude-haiku-5.5';
+let dg = lsGet(LS.dg, null), dgBusy = false, dgFailKey = '';
+const recentVids = () => vids.items.filter((v) => { const ago = Date.now() - Date.parse(v.published); return v.summary && ago >= -3600e3 && ago <= 24 * 3600e3; });
+const dgKeyOf = (l) => l.map((v) => v.id).sort().join(',');
+async function ensureDigest(force) {
+  const list = recentVids();
+  if (!list.length || !or.key || dgBusy) return;
+  const key = dgKeyOf(list);
+  if (!force && ((dg && dg.key === key) || dgFailKey === key)) return;
+  dgBusy = true; if (tab === 'all') render();
+  const src = list.map((v) => `[${v.title}]\n${String(v.summary).slice(0, 2500)}`).join('\n\n');
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
+      body: JSON.stringify({ model: DIGEST_MODEL, max_tokens: 700, messages: [{ role: 'user', content:
+        `다음은 최근 24시간 동안 올라온 시황 유튜브 영상 ${list.length}개의 요약입니다.\n가장 중요한 내용을 한국어로 정확히 5줄로 정리하세요. 각 줄은 "- "로 시작하고 한 줄에 60자 안팎, 지수와 종목과 수치는 요약에 나온 그대로 쓰고 없는 내용은 만들지 마세요. 화자의 의견은 의견이라고 드러나게 쓰세요. 5줄 외에는 아무것도 쓰지 마세요.\n\n${src}` }] }),
+    });
+    if (!res.ok) throw new Error('http ' + res.status);
+    const text = (await res.json()).choices?.[0]?.message?.content || '';
+    const lines = text.split('\n').map((l) => l.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean).slice(0, 5);
+    if (!lines.length) throw new Error('empty');
+    dg = { key, lines, n: list.length, at: nowISO() }; lsSet(LS.dg, dg);
+  } catch { dgFailKey = key; }
+  dgBusy = false;
+  if (tab === 'all') render();
+}
+function digestCard() {
+  if (!or.key) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '⚙ 설정에 OpenRouter 키를 넣으면 최근 브리핑이 5줄로 요약됩니다'));
+  const list = recentVids();
+  if (!list.length) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, vidLoading ? '브리핑 불러오는 중…' : '최근 24시간 동안 새 브리핑이 없습니다'));
+  if (dg && dg.key === dgKeyOf(list)) return h('div', { class: 'card dg', onclick: () => { tab = 'brief'; render(); loadVideos(); } },
+    h('div', { class: 'dgt' }, `최근 24시간 브리핑 · 알상무 ${dg.n}건`),
+    h('ul', {}, ...dg.lines.map((l) => h('li', {}, l))));
+  if (dgBusy) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '최근 브리핑을 5줄로 요약하는 중…'));
+  return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '요약하지 못했습니다 '),
+    h('button', { class: 'more', style: 'width:auto', onclick: () => { dgFailKey = ''; ensureDigest(true); } }, '다시 시도'));
+}
+
 function renderBrief(list) {
   list.append(weatherCard());
   const items = [...vids.items].sort((a, b) => b.published.localeCompare(a.published));
@@ -287,7 +328,8 @@ function renderBrief(list) {
 }
 
 function renderDashboard(list) {
-  list.append(weatherCard());
+  list.append(weatherCard(), digestCard());
+  setTimeout(ensureDigest, 0);
   const { dated, undated, done } = todoGroups();
   const t = todayStr();
   const due = dated.filter((x) => x.due <= t).length;
@@ -301,30 +343,26 @@ function renderDashboard(list) {
   list.append(h('h3', { class: 'sec' }, `아이디어 ${ideas.length}`));
   if (!ideas.length) list.append(h('div', { class: 'empty small' }, '아이디어가 없습니다'));
   list.append(...ideas.slice(0, 5).map(ideaCard));
-  if (ideas.length > 5) list.append(h('button', { class: 'more', onclick: () => { tab = 'ideas'; kind = 'ideas'; render(); } }, `아이디어 ${ideas.length - 5}건 더 보기`));
+  if (ideas.length > 5) list.append(h('button', { class: 'more', onclick: () => { tab = 'todos'; kind = 'ideas'; render(); } }, `아이디어 ${ideas.length - 5}건 더 보기`));
   if (done.length) list.append(h('h3', { class: 'sec toggle', onclick: () => { showDone = !showDone; render(); } },
     (showDone ? '▾ ' : '▸ ') + `완료 ${done.length}건`), ...(showDone ? done.map(todoCard) : []));
   list.append(h('h3', { class: 'sec' }, '예정된 기능'),
-    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '일정'), ' (2단계): 구글 캘린더 연동 후 오늘의 일정이 표시됩니다.')),
-    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '아침 브리핑'), ' (3단계): 날씨는 완료, 증시 요약이 이어서 추가됩니다.')));
+    h('div', { class: 'card soon' }, h('span', {}, h('b', {}, '일정'), ' (2단계): 구글 캘린더 연동 후 오늘의 일정이 표시됩니다.')));
 }
 
 function renderTodos(list) {
   const { all, dated, undated, done } = todoGroups();
-  if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
+  const ideas = sortedIdeas();
+  if (!all.length && !ideas.length) list.append(h('div', { class: 'empty' }, '비어 있습니다. 위에 입력해 보세요.'));
   list.append(...dated.map(todoCard), ...undated.map(todoCard));
   if (done.length) {
     list.append(h('button', { class: 'donetoggle', onclick: () => { showDone = !showDone; render(); } },
       h('span', { class: 'chev' }, showDone ? '⌄' : '›'), `완료된 항목 ${done.length}개`));
     if (showDone) list.append(...done.map(todoCard));
   }
+  if (ideas.length) list.append(h('h3', { class: 'sec' }, `아이디어 ${ideas.length}`), ...ideas.map(ideaCard));
 }
 
-function renderIdeas(list) {
-  const items = sortedIdeas();
-  if (!items.length) list.append(h('div', { class: 'empty' }, '아이디어가 없습니다. 위에 한 줄로 적어 보세요.'));
-  list.append(...items.map(ideaCard));
-}
 
 /* ---------- 비서 채팅 (OpenRouter) ---------- */
 const TOOLS = [
@@ -676,7 +714,6 @@ function render() {
   else if (tab === 'chat') renderChat(list);
   else if (tab === 'brief') renderBrief(list);
   else if (tab === 'todos') renderTodos(list);
-  else if (tab === 'ideas') renderIdeas(list);
   else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
 }
 
@@ -706,11 +743,10 @@ $('#addForm').addEventListener('submit', (e) => {
 $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('.tab'); if (!b) return;
   tab = b.dataset.tab; editingId = null;
-  if (tab === 'todos' || tab === 'ideas') kind = tab;   // 전체 탭에서는 마지막으로 고른 종류 유지
   render();
-  if (tab === 'brief') { loadVideos(); loadWeather(); }
+  if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(); }
   if (tab === 'chat') { if (or.key) $('#chatText').focus(); }
-  else if (tab === 'todos' || tab === 'ideas') $('#addText').focus();
+  else if (tab === 'todos') $('#addText').focus();
 });
 $('#chatForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -744,7 +780,7 @@ $('#kind').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   kind = b.dataset.kind; render(); $('#addText').focus();
 });
-$('#syncBtn').addEventListener('click', () => { if (tab === 'brief') { loadVideos(); loadWeather(true); } else flush(); });
+$('#syncBtn').addEventListener('click', () => { if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(true); } if (tab !== 'brief') flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 window.addEventListener('online', flush);
 
@@ -815,6 +851,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 buildChips();
 render();
 loadWeather();
+if (cfg) loadVideos();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWeather(); });
 if (cfg) flush(); else openCfg();
 if (location.search.includes('shared=1')) importShared();   // 공유 메뉴로 열린 경우
