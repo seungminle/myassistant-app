@@ -270,10 +270,10 @@ async function loadVideos() {
   if (tab === 'brief' || tab === 'all') render();
   ensureDigest();
 }
-/* ---------- 종합 화면: 최근 24시간 브리핑 5줄 요약 (비서 키 사용, 결과는 저장해 두고 새 영상이 생길 때만 다시 만듦) ---------- */
+/* ---------- 종합 화면: 최근 48시간 브리핑 5줄 요약 (비서 키 사용, 결과는 저장해 두고 새 영상이 생길 때만 다시 만듦) ---------- */
 const DIGEST_MODEL = 'anthropic/claude-haiku-5.5';
 let dg = lsGet(LS.dg, null), dgBusy = false, dgFailKey = '';
-const recentVids = () => vids.items.filter((v) => { const ago = Date.now() - Date.parse(v.published); return v.summary && ago >= -3600e3 && ago <= 24 * 3600e3; });
+const recentVids = () => vids.items.filter((v) => { const ago = Date.now() - Date.parse(v.published); return v.summary && ago >= -3600e3 && ago <= 48 * 3600e3; });
 const dgKeyOf = (l) => l.map((v) => v.id).sort().join(',');
 async function ensureDigest(force) {
   const list = recentVids();
@@ -287,7 +287,7 @@ async function ensureDigest(force) {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
       body: JSON.stringify({ model: DIGEST_MODEL, max_tokens: 700, messages: [{ role: 'user', content:
-        `다음은 최근 24시간 동안 올라온 시황 유튜브 영상 ${list.length}개의 요약입니다.\n가장 중요한 내용을 한국어로 정확히 5줄로 정리하세요. 각 줄은 "- "로 시작하고 한 줄에 60자 안팎, 지수와 종목과 수치는 요약에 나온 그대로 쓰고 없는 내용은 만들지 마세요. 화자의 의견은 의견이라고 드러나게 쓰세요. 5줄 외에는 아무것도 쓰지 마세요.\n\n${src}` }] }),
+        `다음은 최근 48시간 동안 올라온 시황 유튜브 영상 ${list.length}개의 요약입니다.\n가장 중요한 내용을 한국어로 정확히 5줄로 정리하세요. 각 줄은 "- "로 시작하고 한 줄에 60자 안팎, 지수와 종목과 수치는 요약에 나온 그대로 쓰고 없는 내용은 만들지 마세요. 화자의 의견은 의견이라고 드러나게 쓰세요. 5줄 외에는 아무것도 쓰지 마세요.\n\n${src}` }] }),
     });
     if (!res.ok) throw new Error('http ' + res.status);
     const text = (await res.json()).choices?.[0]?.message?.content || '';
@@ -301,9 +301,9 @@ async function ensureDigest(force) {
 function digestCard() {
   if (!or.key) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '⚙ 설정에 OpenRouter 키를 넣으면 최근 브리핑이 5줄로 요약됩니다'));
   const list = recentVids();
-  if (!list.length) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, vidLoading ? '브리핑 불러오는 중…' : '최근 24시간 동안 새 브리핑이 없습니다'));
+  if (!list.length) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, vidLoading ? '브리핑 불러오는 중…' : '최근 48시간 동안 새 브리핑이 없습니다'));
   if (dg && dg.key === dgKeyOf(list)) return h('div', { class: 'card dg', onclick: () => { tab = 'brief'; render(); loadVideos(); } },
-    h('div', { class: 'dgt' }, `최근 24시간 브리핑 · 알상무 ${dg.n}건`),
+    h('div', { class: 'dgt' }, `최근 48시간 브리핑 · 알상무 ${dg.n}건`),
     h('ul', {}, ...dg.lines.map((l) => h('li', {}, l))));
   if (dgBusy) return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '최근 브리핑을 5줄로 요약하는 중…'));
   return h('div', { class: 'card dg' }, h('span', { class: 'muted' }, '요약하지 못했습니다 '),
