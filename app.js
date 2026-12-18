@@ -173,7 +173,7 @@ function dueChip(due) {
 
 function todoCard(t) {
   if (editingId === t.id) return todoEditor(t);
-  return h('div', { class: 'card' + (t.done ? ' done' : '') },
+  return h('div', { class: 'card todo' + (t.done ? ' done' : '') },
     h('input', { type: 'checkbox', checked: t.done, 'aria-label': '완료',
       onchange: () => mutate({ file: 'todos', type: 'update', id: t.id,
         patch: { done: !t.done, done_at: t.done ? null : nowISO() } }) }),
@@ -183,7 +183,6 @@ function todoCard(t) {
         t.due && dueChip(t.due),
         t.source === 'claude' && h('span', { class: 'chip claude' }, 'Claude'))),
     h('div', { class: 'acts' },
-      h('button', { 'aria-label': '수정', onclick: () => { editingId = t.id; render(); } }, '✎'),
       h('button', { 'aria-label': '삭제', onclick: () => { if (confirm('삭제할까요?\n' + t.text)) mutate({ file: 'todos', type: 'delete', id: t.id }); } }, '✕')));
 }
 function todoEditor(t) {
@@ -314,11 +313,10 @@ function renderDashboard(list) {
 function renderTodos(list) {
   const { all, dated, undated, done } = todoGroups();
   if (!all.length) list.append(h('div', { class: 'empty' }, '할 일이 없습니다. 위에 입력해 보세요.'));
-  if (dated.length) list.append(h('h3', { class: 'sec' }, '기한 있음'), ...dated.map(todoCard));
-  if (undated.length) list.append(h('h3', { class: 'sec' }, '기한 없음'), ...undated.map(todoCard));
+  list.append(...dated.map(todoCard), ...undated.map(todoCard));
   if (done.length) {
-    list.append(h('h3', { class: 'sec toggle', onclick: () => { showDone = !showDone; render(); } },
-      (showDone ? '▾ ' : '▸ ') + `완료 ${done.length}건`));
+    list.append(h('button', { class: 'donetoggle', onclick: () => { showDone = !showDone; render(); } },
+      h('span', { class: 'chev' }, showDone ? '⌄' : '›'), `완료된 항목 ${done.length}개`));
     if (showDone) list.append(...done.map(todoCard));
   }
 }

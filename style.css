@@ -163,3 +163,13 @@ details.vid[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
 
 html,body{overflow-x:hidden}
 img,table,pre{max-width:100%}
+
+/* 할 일: 카드 없이 체크박스 + 글만 (Keep 스타일) */
+.card.todo{background:transparent;box-shadow:none;border-radius:0;margin:0;padding:9px 0;border-bottom:1px solid var(--line);align-items:center}
+.card.todo .text{padding:0;line-height:1.35}
+.card.todo .body{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
+.card.todo .meta{display:inline-flex;gap:4px;margin:0}
+.card.todo .chip{font-size:11px;padding:1px 6px}
+.card.todo .acts button{font-size:15px;width:30px;height:30px;opacity:.55}
+.donetoggle{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--muted);font:inherit;font-size:14px;padding:14px 2px 8px;text-align:left}
+.donetoggle .chev{width:22px;text-align:center;font-size:18px;line-height:1}
