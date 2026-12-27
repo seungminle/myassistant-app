@@ -370,6 +370,14 @@ async function removeTeamTask(t) {
   team.tasks = team.tasks.filter((x) => x.id !== t.id); lsSet(LS.team, team); render();
 }
 const mdBox = (text, cls) => { const d = h('div', { class: 'bubble md vsum ' + (cls || '') }); d.innerHTML = md(String(text || '')); return d; };
+function replyCopyBtn(reply) {        // 팀장 탭에서 회신 초안을 복사해 직접 보냄
+  const b = h('button', { class: 'more copybtn' }, '✉ 회신 초안 복사');
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(reply); } catch { return; }
+    const o = b.textContent; b.textContent = '복사됨'; setTimeout(() => { b.textContent = o; }, 1500);
+  };
+  return b;
+}
 const hhmm = (iso) => String(iso || '').slice(11, 16);
 function teamMembers() {
   const c = team.config?.teams?.[0]; if (!c) return null;
@@ -397,7 +405,8 @@ function teamCard(t) {
       t.error && h('div', { class: 'err' }, t.error),
       t.result && mdBox(t.result, 'result'),
       t.audit && !t.audit.passed && h('div', { class: 'err' }, '감사 지적: ' + t.audit.issues.join(' / ')),
-      ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: t.source === 'mail' ? '처리안' : '작업', rework: '다시 작업', audit: '감사', report: '보고' })[s.type] || s.type}`), mdBox(s.text))),
+      ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: t.source === 'mail' ? '처리안' : '작업', rework: '다시 작업', audit: '감사', report: t.source === 'mail' ? '팀장 검토' : '보고' })[s.type] || s.type}`), mdBox(s.text))),
+      t.reply && replyCopyBtn(t.reply),
       h('button', { class: 'more', onclick: () => removeTeamTask(t) }, '기록 지우기')));
   d.open = openTasks.has(t.id);
   d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
