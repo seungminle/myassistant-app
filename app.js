@@ -345,7 +345,9 @@ async function loadTeam() {
       if (old && old.sha === f.sha) return old;                    // 바뀌지 않은 업무는 다시 받지 않음
       return { ...(await getJSON('tasks/' + f.name)), file: f.name, sha: f.sha };
     }));
-    team = { config, tasks }; lsSet(LS.team, team);
+    let mailLog = team.mailLog || [];
+    try { mailLog = await getJSON('mail_log.json'); } catch (e) { if (e.status === 404) mailLog = []; }   // 아직 없으면 빈 기록
+    team = { config, tasks, mailLog }; lsSet(LS.team, team);
   } catch (e) { teamErr = e.status === 404 ? '저장소에 팀 설정이 없습니다' : errMsg(e); }
   teamLoading = false;
   if (tab === 'team') render();
@@ -372,7 +374,7 @@ const hhmm = (iso) => String(iso || '').slice(11, 16);
 function teamMembers() {
   const c = team.config?.teams?.[0]; if (!c) return null;
   const box = h('div', { class: 'members' });
-  for (const m of [c.lead, ...c.members, c.auditor]) {
+  for (const m of [team.config.scheduler, c.lead, ...c.members, c.auditor].filter(Boolean)) {
     const busy = team.tasks.some((t) => teamActive(t) && t.current === m.name);
     const n = team.tasks.filter((t) => t.assignees?.includes(m.id)).length;
     box.append(h('div', { class: 'member' + (busy ? ' busy' : ''), title: m.model }, h('b', {}, m.name),
@@ -381,28 +383,56 @@ function teamMembers() {
   return box;
 }
 function teamCard(t) {
+  const mail = t.source === 'mail';
   const late = t.status === 'new' && Date.now() - Date.parse(t.created_at) > 3 * 60e3;
-  const d = h('details', { class: 'card vid task' },
+  const d = h('details', { class: 'card vid task' + (mail ? ' mail' : '') },
     h('summary', {},
-      h('span', { class: 'vt' }, t.request),
+      h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
+      t.importance && h('span', { class: 'chip imp-' + t.importance }, t.importance),
       h('span', { class: 'chip st-' + t.status }, TEAM_STATUS[t.status] || t.status),
       h('span', { class: 'muted vd' }, `${String(t.created_at).slice(5, 10).replace('-', '/')} ${hhmm(t.created_at)}` + (teamActive(t) && t.current ? ` · ${t.current}` : '') + (t.cost ? ` · $${t.cost.toFixed(3)}` : ''))),
     h('div', { class: 'taskbody' },
+      mail && h('div', { class: 'mailmeta muted' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')),
       late && h('div', { class: 'err' }, '3분 넘게 시작되지 않았습니다. 저장소의 Actions 탭을 확인하세요.'),
       t.error && h('div', { class: 'err' }, t.error),
       t.result && mdBox(t.result, 'result'),
       t.audit && !t.audit.passed && h('div', { class: 'err' }, '감사 지적: ' + t.audit.issues.join(' / ')),
-      ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: '작업', rework: '다시 작업', audit: '감사', report: '보고' })[s.type] || s.type}`), mdBox(s.text))),
+      ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: t.source === 'mail' ? '처리안' : '작업', rework: '다시 작업', audit: '감사', report: '보고' })[s.type] || s.type}`), mdBox(s.text))),
       h('button', { class: 'more', onclick: () => removeTeamTask(t) }, '기록 지우기')));
   d.open = openTasks.has(t.id);
   d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
   return d;
 }
+const teamMobile = () => window.matchMedia('(max-width: 640px)').matches;   // 모바일은 지시 + 요약만
+function teamSummaryLine(t) {
+  if (teamActive(t)) return (t.current ? t.current + ' ' : '') + (TEAM_STATUS[t.status] || t.status) + '…';
+  if (t.error) return t.error;
+  const m = String(t.result || '').match(/\*\*요약\*\*\s*(.+)/);
+  if (m) return m[1].trim();
+  return String(t.summary || t.result || '').replace(/[*#>`]/g, '').split('\n').map((x) => x.trim()).find(Boolean) || '내용 없음';
+}
+function teamCardCompact(t) {                 // 모바일: 펼침 없이 한 줄 요약
+  const mail = t.source === 'mail';
+  return h('div', { class: 'card vid task compact' + (mail ? ' mail' : '') },
+    h('div', { class: 'crow' },
+      h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
+      t.importance && h('span', { class: 'chip imp-' + t.importance }, t.importance),
+      h('span', { class: 'chip st-' + t.status }, TEAM_STATUS[t.status] || t.status)),
+    h('div', { class: 'muted sline' }, teamSummaryLine(t)));
+}
 function renderTeam(list) {
   if (teamErr) list.append(h('div', { class: 'empty small' }, teamErr));
-  const m = teamMembers(); if (m) list.append(m);
+  const mob = teamMobile();
+  if (!mob) {
+    const m = teamMembers(); if (m) list.append(m);
+    const skipped = (team.mailLog || []).filter((e) => e.outcome === 'skipped');
+    if (skipped.length) list.append(h('details', { class: 'card vid' },
+      h('summary', {}, h('span', { class: 'vt' }, `건너뛴 민감 메일 ${skipped.length}건`), h('span', { class: 'muted vd' }, '모델에 보내지 않음')),
+      h('div', { class: 'taskbody' }, ...skipped.slice().reverse().slice(0, 20).map((e) =>
+        h('div', { class: 'mailmeta muted' }, `${e.subject || '(제목 없음)'} — ${e.reason || ''}`)))));
+  }
   if (!team.tasks.length) list.append(h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다'));
-  list.append(...team.tasks.map(teamCard));
+  list.append(...team.tasks.map(mob ? teamCardCompact : teamCard));
 }
 
 function renderDashboard(list) {
@@ -887,6 +917,8 @@ $('#teamForm').addEventListener('submit', async (e) => {
   btn.disabled = false;
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'team') loadTeam(); });
+let teamWasMobile = teamMobile();
+window.addEventListener('resize', () => { if (tab === 'team' && teamMobile() !== teamWasMobile) { teamWasMobile = teamMobile(); render(); } });
 $('#syncBtn').addEventListener('click', () => { if (tab === 'team') { loadTeam(); return; } if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(true); } if (tab !== 'brief') flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 window.addEventListener('online', flush);

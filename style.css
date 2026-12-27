@@ -206,3 +206,14 @@ img,table,pre{max-width:100%}
 .taskbody .err{padding:0 12px 8px}
 .step{border-top:1px solid var(--line);font-size:13px}
 details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(--muted);cursor:pointer;list-style:revert;display:list-item}
+
+.chip.imp-상{background:var(--err-bg);color:var(--danger)}
+.chip.imp-중{background:var(--soft);color:var(--muted)}
+.chip.imp-하{background:var(--soft);color:var(--muted)}
+.task.mail>summary .vt{color:var(--text)}
+.mailmeta{padding:0 12px 6px;font-size:12px;word-break:break-all}
+
+.task.compact{display:block;padding:9px 12px;margin-bottom:8px}
+.task.compact .crow{display:flex;gap:6px;align-items:baseline}
+.task.compact .crow .vt{flex:1;white-space:pre-wrap;word-break:break-word}
+.task.compact .sline{font-size:13px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
