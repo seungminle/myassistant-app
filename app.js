@@ -370,6 +370,37 @@ async function removeTeamTask(t) {
   team.tasks = team.tasks.filter((x) => x.id !== t.id); lsSet(LS.team, team); render();
 }
 const mdBox = (text, cls) => { const d = h('div', { class: 'bubble md vsum ' + (cls || '') }); d.innerHTML = md(String(text || '')); return d; };
+async function appendAssignMemory(task) {    // 사용자의 배정 판단을 기록 -> 스케줄러가 참고해 배운다
+  const path = teamPath('assign_memory.json');
+  let mem = [], sha = null;
+  try { const f = await gh(path); mem = JSON.parse(b64dec(f.content)); sha = f.sha; } catch (e) { if (e.status !== 404) throw e; }
+  if (!Array.isArray(mem)) mem = [];
+  mem.push({ from: task.mail?.from || '', subject: task.mail?.subject || '', role: task.assignees[0], at: nowISO() });
+  const body = { message: 'team: assign memory', content: b64enc(JSON.stringify(mem.slice(-50), null, 1) + '\n') };
+  if (sha) body.sha = sha;
+  await gh(path, { method: 'PUT', body: JSON.stringify(body) });
+}
+async function reassignMail(t, role, sel) {
+  if (!role || role === t.assignees?.[0]) return;
+  sel.disabled = true;
+  try {
+    const f = await gh(teamPath('tasks/' + t.file));            // 최신 상태 + sha
+    const task = JSON.parse(b64dec(f.content));
+    task.assignees = [role]; task.status = 'done'; task.needs_check = false; task.user_assigned = true;
+    await gh(teamPath('tasks/' + t.file), { method: 'PUT', body: JSON.stringify({ message: 'team: reassign ' + t.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
+    await appendAssignMemory(task);
+    Object.assign(t, { assignees: [role], status: 'done', needs_check: false, sha: null });
+    lsSet(LS.team, team); render();
+  } catch (e) { alert(errMsg(e)); sel.disabled = false; }
+}
+function reassignRow(t) {             // 담당 바꾸기 -> 저장 + 학습 기록
+  const members = team.config?.teams?.[0]?.members || [];
+  const cur = t.assignees?.[0];
+  const sel = h('select', {}, h('option', { value: '' }, cur ? '담당 바꾸기…' : '담당 지정…'),
+    ...members.map((m) => h('option', { value: m.id, selected: cur === m.id ? true : false }, m.name)));
+  sel.onchange = () => reassignMail(t, sel.value, sel);
+  return h('div', { class: 'reassign' }, h('span', { class: 'muted' }, '담당: ' + (members.find((m) => m.id === cur)?.name || '미정') + ' '), sel);
+}
 function replyCopyBtn(reply) {        // 팀장 탭에서 회신 초안을 복사해 직접 보냄
   const b = h('button', { class: 'more copybtn' }, '✉ 회신 초안 복사');
   b.onclick = async () => {
@@ -401,6 +432,7 @@ function teamCard(t) {
       h('span', { class: 'muted vd' }, `${String(t.created_at).slice(5, 10).replace('-', '/')} ${hhmm(t.created_at)}` + (teamActive(t) && t.current ? ` · ${t.current}` : '') + (t.cost ? ` · $${t.cost.toFixed(3)}` : ''))),
     h('div', { class: 'taskbody' },
       mail && h('div', { class: 'mailmeta muted' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')),
+      mail && !teamActive(t) && reassignRow(t),
       late && h('div', { class: 'err' }, '3분 넘게 시작되지 않았습니다. 저장소의 Actions 탭을 확인하세요.'),
       t.error && h('div', { class: 'err' }, t.error),
       t.result && mdBox(t.result, 'result'),
