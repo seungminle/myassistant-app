@@ -400,9 +400,9 @@ async function directTask(t, role, mode, el) {   // mode: assign(정리완료) |
     }
     await gh(teamPath('tasks/' + t.file), { method: 'PUT', body: JSON.stringify({ message: 'team: direct ' + t.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
     if (mode === 'draft' || mode === 'reply') openTasks.add(t.id);
-    await appendAssignMemory(task, mode === 'ignore');
     Object.assign(t, { assignees: task.assignees, status: task.status, needs_check: false, importance: task.importance, action: task.action, request: task.request, ignored: task.ignored, result: task.result, sha: null });
-    lsSet(LS.team, team); render();
+    lsSet(LS.team, team); render();                                   // 먼저 화면에 반영
+    appendAssignMemory(task, mode === 'ignore').catch((e) => console.warn('배정 기록 실패(처리는 됨):', e));  // 학습 기록은 비필수
   } catch (e) { alert(errMsg(e)); if (el) el.disabled = false; }
 }
 function taskControls(t) {             // 담당 지정·초안 지시·무시 (+ 학습 기록)
@@ -483,11 +483,11 @@ async function saveGuide(id, text) {
 function teamCard(t) {
   const mail = t.source === 'mail';
   const late = t.status === 'new' && Date.now() - Date.parse(t.created_at) > 3 * 60e3;
-  const d = h('details', { class: 'card vid task' + (mail ? ' mail' : '') },
+  const d = h('details', { class: 'card vid task' + (mail ? ' mail' : '') + (t.ignored ? ' ignored' : '') },
     h('summary', {},
       h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
-      t.importance && h('span', { class: 'chip imp-' + t.importance }, t.importance),
-      h('span', { class: 'chip st-' + t.status }, TEAM_STATUS[t.status] || t.status),
+      t.importance && !t.ignored && h('span', { class: 'chip imp-' + t.importance }, t.importance),
+      h('span', { class: 'chip st-' + (t.ignored ? 'ignored' : t.status) }, t.ignored ? '무시' : (TEAM_STATUS[t.status] || t.status)),
       h('span', { class: 'muted vd' }, `${String(t.created_at).slice(5, 10).replace('-', '/')} ${hhmm(t.created_at)}` + (teamActive(t) && t.current ? ` · ${t.current}` : '') + (t.cost ? ` · $${t.cost.toFixed(3)}` : ''))),
     h('div', { class: 'taskbody' },
       mail && h('div', { class: 'mailmeta muted' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')),
