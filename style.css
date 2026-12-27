@@ -188,3 +188,21 @@ img,table,pre{max-width:100%}
 .dgt{font-size:13px;color:var(--muted);font-weight:700;margin-bottom:4px}
 .card.dg ul{margin:0;padding-left:18px}
 .card.dg li{margin:3px 0;line-height:1.4;font-size:14px}
+
+#teamForm{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+#teamForm[hidden]{display:none}
+#teamForm textarea{width:100%;box-sizing:border-box;background:transparent;color:var(--text);border:0;outline:0;font:inherit;resize:vertical}
+#teamForm .row{display:flex;align-items:center;gap:8px;margin-top:6px}
+#teamForm .hint{margin:0;font-size:12px}
+.members{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+.member{background:var(--card);border-radius:8px;padding:6px 4px;text-align:center;font-size:12px;display:flex;flex-direction:column;gap:2px;justify-content:center}
+.member span{color:var(--muted)}
+.member.busy{background:var(--today-bg)}
+.member.busy span{color:var(--today-fg)}
+.task .vt{white-space:pre-wrap;word-break:break-word}
+.chip.st-working,.chip.st-review,.chip.st-new{background:var(--today-bg);color:var(--today-fg)}
+.chip.st-needs_check,.chip.st-failed{background:var(--err-bg);color:var(--danger)}
+.taskbody{padding:0 0 4px}
+.taskbody .err{padding:0 12px 8px}
+.step{border-top:1px solid var(--line);font-size:13px}
+details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(--muted);cursor:pointer;list-style:revert;display:list-item}

@@ -6,7 +6,7 @@
  */
 const API = 'https://api.github.com';
 const FILES = { todos: 'data/todos.json', ideas: 'data/ideas.json' };
-const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx', vid: 'ma_vid', dg: 'ma_dg' };
+const LS = { cfg: 'ma_cfg', cache: 'ma_cache', queue: 'ma_queue', or: 'ma_or', chat: 'ma_chat', wx: 'ma_wx', vid: 'ma_vid', dg: 'ma_dg', team: 'ma_team' };
 const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5';
 
 const $ = (s) => document.querySelector(s);
@@ -325,6 +325,84 @@ function renderBrief(list) {
     if (i === 0) d.open = true;
     list.append(d);
   });
+}
+
+/* ---------- 비서 팀: 지시를 데이터 저장소에 저장하면 GitHub Actions 가 처리하고, 여기서 진행상황을 본다 ---------- */
+const TEAM_STATUS = { new: '접수', working: '작업 중', review: '검토 중', done: '완료', needs_check: '확인 필요', failed: '실패' };
+const teamActive = (t) => t.status === 'new' || t.status === 'working' || t.status === 'review';
+let team = lsGet(LS.team, { config: null, tasks: [] }), teamErr = '', teamLoading = false, teamTimer = 0;
+const openTasks = new Set();
+const teamPath = (p) => `/repos/${cfg.repo}/contents/team/${p}`;
+const getJSON = async (p) => JSON.parse(b64dec((await gh(teamPath(p))).content));
+async function loadTeam() {
+  if (!cfg || teamLoading) return;
+  teamLoading = true; teamErr = '';
+  try {
+    const config = await getJSON('config.json');
+    const files = (await gh(teamPath('tasks'))).filter((f) => f.name.endsWith('.json')).sort((a, b) => b.name.localeCompare(a.name)).slice(0, 15);
+    const tasks = await Promise.all(files.map(async (f) => {
+      const old = team.tasks.find((t) => t.file === f.name);
+      if (old && old.sha === f.sha) return old;                    // 바뀌지 않은 업무는 다시 받지 않음
+      return { ...(await getJSON('tasks/' + f.name)), file: f.name, sha: f.sha };
+    }));
+    team = { config, tasks }; lsSet(LS.team, team);
+  } catch (e) { teamErr = e.status === 404 ? '저장소에 팀 설정이 없습니다' : errMsg(e); }
+  teamLoading = false;
+  if (tab === 'team') render();
+  clearTimeout(teamTimer);
+  if (tab === 'team' && team.tasks.some(teamActive)) teamTimer = setTimeout(() => { if (!document.hidden) loadTeam(); }, 10000);
+}
+async function sendTeamTask(text) {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const id = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
+  const task = { id, team: 'main', request: text, status: 'new', created_at: nowISO(), steps: [] };
+  const r = await gh(teamPath(`tasks/${id}.json`), { method: 'PUT', body: JSON.stringify({ message: 'team: new ' + id, content: b64enc(JSON.stringify(task, null, 1) + '\n') }) });
+  team.tasks.unshift({ ...task, file: id + '.json', sha: r.content.sha }); lsSet(LS.team, team); openTasks.add(id);
+}
+async function removeTeamTask(t) {
+  if (!confirm('이 업무 기록을 지울까요?\n' + t.request.slice(0, 60))) return;
+  try {
+    const cur = await gh(teamPath('tasks/' + t.file));             // 진행 중에는 sha 가 바뀌므로 다시 읽는다
+    await gh(teamPath('tasks/' + t.file), { method: 'DELETE', body: JSON.stringify({ message: 'team: delete ' + t.id, sha: cur.sha }) });
+  } catch (e) { if (e.status !== 404) { alert(errMsg(e)); return; } }
+  team.tasks = team.tasks.filter((x) => x.id !== t.id); lsSet(LS.team, team); render();
+}
+const mdBox = (text, cls) => { const d = h('div', { class: 'bubble md vsum ' + (cls || '') }); d.innerHTML = md(String(text || '')); return d; };
+const hhmm = (iso) => String(iso || '').slice(11, 16);
+function teamMembers() {
+  const c = team.config?.teams?.[0]; if (!c) return null;
+  const box = h('div', { class: 'members' });
+  for (const m of [c.lead, ...c.members, c.auditor]) {
+    const busy = team.tasks.some((t) => teamActive(t) && t.current === m.name);
+    const n = team.tasks.filter((t) => t.assignees?.includes(m.id)).length;
+    box.append(h('div', { class: 'member' + (busy ? ' busy' : ''), title: m.model }, h('b', {}, m.name),
+      h('span', {}, busy ? '작업 중' : c.members.includes(m) && n ? `${n}건` : '대기')));
+  }
+  return box;
+}
+function teamCard(t) {
+  const late = t.status === 'new' && Date.now() - Date.parse(t.created_at) > 3 * 60e3;
+  const d = h('details', { class: 'card vid task' },
+    h('summary', {},
+      h('span', { class: 'vt' }, t.request),
+      h('span', { class: 'chip st-' + t.status }, TEAM_STATUS[t.status] || t.status),
+      h('span', { class: 'muted vd' }, `${String(t.created_at).slice(5, 10).replace('-', '/')} ${hhmm(t.created_at)}` + (teamActive(t) && t.current ? ` · ${t.current}` : '') + (t.cost ? ` · $${t.cost.toFixed(3)}` : ''))),
+    h('div', { class: 'taskbody' },
+      late && h('div', { class: 'err' }, '3분 넘게 시작되지 않았습니다. 저장소의 Actions 탭을 확인하세요.'),
+      t.error && h('div', { class: 'err' }, t.error),
+      t.result && mdBox(t.result, 'result'),
+      t.audit && !t.audit.passed && h('div', { class: 'err' }, '감사 지적: ' + t.audit.issues.join(' / ')),
+      ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: '작업', rework: '다시 작업', audit: '감사', report: '보고' })[s.type] || s.type}`), mdBox(s.text))),
+      h('button', { class: 'more', onclick: () => removeTeamTask(t) }, '기록 지우기')));
+  d.open = openTasks.has(t.id);
+  d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
+  return d;
+}
+function renderTeam(list) {
+  if (teamErr) list.append(h('div', { class: 'empty small' }, teamErr));
+  const m = teamMembers(); if (m) list.append(m);
+  if (!team.tasks.length) list.append(h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다'));
+  list.append(...team.tasks.map(teamCard));
 }
 
 function renderDashboard(list) {
@@ -715,7 +793,8 @@ function render() {
   $('#chatSend').disabled = chatBusy;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const form = $('#addForm'), list = $('#list');
-  form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'brief';
+  form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'brief' || tab === 'team';
+  $('#teamForm').hidden = tab !== 'team' || !cfg;
   $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
   form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
   const dv = $('#addDue').value;
@@ -729,6 +808,7 @@ function render() {
   else if (tab === 'all') renderDashboard(list);
   else if (tab === 'chat') renderChat(list);
   else if (tab === 'brief') renderBrief(list);
+  else if (tab === 'team') renderTeam(list);
   else if (tab === 'todos') renderTodos(list);
   else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
 }
@@ -761,6 +841,7 @@ $('#tabs').addEventListener('click', (e) => {
   tab = b.dataset.tab; editingId = null;
   render();
   if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(); }
+  if (tab === 'team') loadTeam();
   if (tab === 'chat') { if (or.key) $('#chatText').focus(); }
   else if (tab === 'todos') $('#addText').focus();
 });
@@ -796,7 +877,17 @@ $('#kind').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   kind = b.dataset.kind; render(); $('#addText').focus();
 });
-$('#syncBtn').addEventListener('click', () => { if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(true); } if (tab !== 'brief') flush(); });
+$('#teamForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const box = $('#teamText'), text = box.value.trim(), btn = e.target.querySelector('button[type=submit]');
+  if (!text || !cfg || btn.disabled) return;
+  btn.disabled = true;
+  try { await sendTeamTask(text); box.value = ''; render(); loadTeam(); }
+  catch (err) { alert(errMsg(err)); }                             // 실패하면 입력한 글은 남는다
+  btn.disabled = false;
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'team') loadTeam(); });
+$('#syncBtn').addEventListener('click', () => { if (tab === 'team') { loadTeam(); return; } if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(true); } if (tab !== 'brief') flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 window.addEventListener('online', flush);
 
