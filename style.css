@@ -242,6 +242,16 @@ details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(-
 
 .copybtn{border-color:var(--accent,#e8b339)!important;color:var(--accent,#e8b339)}
 
+/* 팀 탭: 데스크탑은 넓게(조직도+업무 2단), 모바일은 기존 간단 화면 그대로 */
+@media (min-width:641px){
+  body.team{max-width:1120px}
+}
+@media (min-width:860px){
+  .teamwrap{display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}
+  .tleft{position:sticky;top:72px}
+  .org{margin-bottom:0}
+}
+
 .controls{display:flex;align-items:center;gap:6px;padding:4px 12px 10px;flex-wrap:wrap}
 .controls .who{background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit;font-size:13px}
 .controls .mini{width:auto;padding:5px 9px;border:1px solid var(--line);border-radius:7px;color:var(--text);font-size:12.5px;background:var(--raised)}

@@ -522,17 +522,21 @@ function teamCardCompact(t) {                 // 모바일: 펼침 없이 한 �
 }
 function renderTeam(list) {
   if (teamErr) list.append(h('div', { class: 'empty small' }, teamErr));
-  const mob = teamMobile();
-  if (!mob) {
-    const m = buildOrg(); if (m) list.append(m);
-    const skipped = (team.mailLog || []).filter((e) => e.outcome === 'skipped');
-    if (skipped.length) list.append(h('details', { class: 'card vid' },
-      h('summary', {}, h('span', { class: 'vt' }, `건너뛴 민감 메일 ${skipped.length}건`), h('span', { class: 'muted vd' }, '모델에 보내지 않음')),
-      h('div', { class: 'taskbody' }, ...skipped.slice().reverse().slice(0, 20).map((e) =>
-        h('div', { class: 'mailmeta muted' }, `${e.subject || '(제목 없음)'} — ${e.reason || ''}`)))));
+  const emptyMsg = () => h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다');
+  if (teamMobile()) {                                   // 모바일: 간단 화면 (조직도 없이 한 줄 요약)
+    if (!team.tasks.length) list.append(emptyMsg());
+    list.append(...team.tasks.map(teamCardCompact));
+    return;
   }
-  if (!team.tasks.length) list.append(h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다'));
-  list.append(...team.tasks.map(mob ? teamCardCompact : teamCard));
+  // 데스크탑: 왼쪽 조직도 + 오른쪽 업무 (넓은 폭)
+  const skipped = (team.mailLog || []).filter((e) => e.outcome === 'skipped');
+  const skipEl = skipped.length ? h('details', { class: 'card vid' },
+    h('summary', {}, h('span', { class: 'vt' }, `건너뛴 민감 메일 ${skipped.length}건`), h('span', { class: 'muted vd' }, '모델에 보내지 않음')),
+    h('div', { class: 'taskbody' }, ...skipped.slice().reverse().slice(0, 20).map((e) =>
+      h('div', { class: 'mailmeta muted' }, `${e.subject || '(제목 없음)'} — ${e.reason || ''}`)))) : null;
+  list.append(h('div', { class: 'teamwrap' },
+    h('div', { class: 'tleft' }, buildOrg(), skipEl),
+    h('div', { class: 'tright' }, team.tasks.length ? null : emptyMsg(), ...team.tasks.map(teamCard))));
 }
 
 function renderDashboard(list) {
@@ -919,6 +923,7 @@ function renderChat(list) {
 function render() {
   renderBanner();
   document.body.classList.toggle('chat', tab === 'chat');
+  document.body.classList.toggle('team', tab === 'team');
   $('#chatForm').hidden = tab !== 'chat' || !or.key;
   $('#chatSend').disabled = chatBusy;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
