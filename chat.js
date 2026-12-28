@@ -8,13 +8,47 @@ const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); r
 const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 const LEAD_MODEL = 'anthropic/claude-sonnet-5.6';
-const CK = { chat: 'ma_teamchat', theme: 'ma_chat_theme', or: 'ma_or' };
+const API = 'https://api.github.com';
+const CK = { chat: 'ma_teamchat', theme: 'ma_chat_theme', or: 'ma_or', cfg: 'ma_cfg', pend: 'ma_teamchat_pend' };
 
 let or = lsGet(CK.or, { key: '', model: '' });            // 기존 앱이 저장한 OpenRouter 키/모델
+let cfg = lsGet(CK.cfg, null);                            // { repo, token } — 앱이 저장한 비공개 저장소/토큰
 let chat = lsGet(CK.chat, []);                            // [{who:'me'|'claude', text}]
 let queue = [];                                           // 처리 대기 중인 내 말
 let busy = false;
 let abort = null;
+let members = [];                                         // 담당자 명단 (config에서)
+let leadPrompt = '';                                      // 팀장 페르소나 (roles/lead.md)
+let pending = lsGet(CK.pend, []);                         // 배정했지만 아직 안 끝난 업무 [{id,file,member,name,drive}]
+
+/* ── 공통 유틸 (앱과 동일) ── */
+function nowISO() {
+  const d = new Date(), off = -d.getTimezoneOffset(), p = (n) => String(Math.abs(n)).padStart(2, '0');
+  const local = new Date(d.getTime() + off * 60000).toISOString().slice(0, 19);
+  return local + (off >= 0 ? '+' : '-') + p(Math.trunc(off / 60)) + ':' + p(off % 60);
+}
+function b64enc(str) {
+  const bytes = new TextEncoder().encode(str); let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+function b64dec(b64) {
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+const teamPath = (p) => `/repos/${cfg.repo}/contents/team/${p}`;
+async function gh(path, opts = {}) {
+  const res = await fetch(API + path, {
+    cache: 'no-store', ...opts,
+    headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+  });
+  if (!res.ok) { const e = new Error('GitHub ' + res.status); e.status = res.status; throw e; }
+  return res.json();
+}
+const getTeamJSON = async (p) => JSON.parse(b64dec((await gh(teamPath(p))).content));
+const memberName = (id) => (members.find((m) => m.id === id) || {}).name || id;
+const savePending = () => lsSet(CK.pend, pending);
 
 /* ── 팀장 정체성(roles/lead.md 핵심) ── */
 const LEAD_SYS = [
@@ -33,8 +67,45 @@ const LEAD_SYS = [
   '',
   '[팀]',
   '- 팀에는 담당자(국내제도/IAEA/경영지원/운영/연구/개인비서)가 있습니다.',
-  '- 시간이 걸리는 실제 작업(자료 조사·문서 작성 등)은 담당자에게 맡기는 게 원칙이지만, 지금 이 방에서는 팀장이 직접 대화로 돕습니다. 담당자에게 넘겨야 할 큰 일이면 "○○ 담당에게 맡기면 좋겠습니다"라고 먼저 알려 주세요.',
+  '- 시간이 걸리는 실제 작업(자료 조사·문서 작성 등)은 담당자에게 맡기는 게 원칙입니다.',
 ].join('\n');
+
+/* ── 팀장 도구: 담당자 배정 ── */
+const TOOLS = [{
+  type: 'function',
+  function: {
+    name: 'assign_task',
+    description: '실장님이 지시한 "실제 업무"(자료 조사·문서/공문 작성·분석 등 시간이 걸리는 일)를 담당자 한 명에게 배정해 착수시킨다. 간단한 질문·확인·대화에는 쓰지 말고 직접 답한다.',
+    parameters: {
+      type: 'object',
+      properties: {
+        member: { type: 'string', description: '담당자 id (아래 명단에서 하나)' },
+        request: { type: 'string', description: '담당자에게 전달할 업무 내용. 실장님 지시를 명확한 한 문단으로.' },
+        need_folder: { type: 'boolean', description: '자료 파일(첨부)이 있어야 하는 업무면 true. 그러면 자료 폴더를 만든다.' },
+      },
+      required: ['member', 'request'],
+    },
+  },
+}];
+
+/* ── 시스템 프롬프트 = 진짜 lead.md + 이 방에서의 역할 경계 ── */
+function buildSys() {
+  const base = leadPrompt || LEAD_SYS;
+  const roster = members.length
+    ? '\n\n[담당자 명단 — assign_task의 member에는 아래 id를 쓴다]\n' + members.map((m) => `- ${m.id}: ${m.name}${m.duties ? ' — ' + m.duties : ''}`).join('\n')
+    : '';
+  const guide = [
+    '',
+    '',
+    '[이 채팅방에서의 역할]',
+    '- 너는 실장님의 "업무" 팀장이다. 지시를 받아 담당자에게 배정하고, 착수와 결과를 보고한다.',
+    '- 앱·키·코드·화면·오류 같은 기술/운영 문제는 네 일이 아니다. 그런 얘기가 나오면 "그건 개발(슈퍼바이저) 쪽 일입니다"라고 짧게 넘기고 업무로 돌아간다. API 키 같은 건 절대 다루지 않는다.',
+    '- 시간이 걸리는 실제 업무(자료 조사·문서/공문 작성·분석 등)는 직접 쓰지 말고 반드시 assign_task 도구로 담당자에게 배정한다. 배정할 땐 간단히 "○○ 담당에게 맡겨 착수하겠습니다" 한 줄로 답한다(결과는 담당자가 끝내면 따로 올라온다).',
+    '- 간단한 질문·확인·판단·대화는 도구 없이 바로 답한다.',
+    '- 어떤 담당자인지 애매하면 가장 가까운 한 명을 골라 배정하되, 왜 그 담당인지 한 줄 덧붙인다.',
+  ].join('\n');
+  return base + roster + guide;
+}
 
 /* ── 테마 ── */
 function initTheme() {
@@ -127,11 +198,11 @@ async function streamLead(onDelta) {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + cleanKey(), 'Content-Type': 'application/json', 'X-Title': 'Team Chat' },
-      body: JSON.stringify({ model: LEAD_MODEL, messages: [{ role: 'system', content: LEAD_SYS }, ...apiHistory()], max_tokens: 1500, stream: true }),
+      body: JSON.stringify({ model: LEAD_MODEL, messages: [{ role: 'system', content: buildSys() }, ...apiHistory()], ...(cfg ? { tools: TOOLS } : {}), max_tokens: 1500, stream: true }),
       signal: abort.signal,
     });
   } catch (e) {
-    if (e.name === 'AbortError') return '';
+    if (e.name === 'AbortError') return { content: '', tool_calls: [] };
     throw new Error('연결 실패: ' + (e.message || e.name) + '\n(아래 "연결 테스트"로 원인을 확인하세요)');
   }
   if (!res.ok) {
@@ -141,7 +212,7 @@ async function streamLead(onDelta) {
     throw new Error('오류: ' + (d?.error?.message || res.status));
   }
   const reader = res.body.getReader(), dec = new TextDecoder();
-  let buf = '', content = '';
+  let buf = '', content = ''; const calls = [];
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -155,16 +226,21 @@ async function streamLead(onDelta) {
         if (!payload || payload === '[DONE]') continue;
         let j; try { j = JSON.parse(payload); } catch { continue; }
         if (j.error) throw new Error('오류: ' + (j.error.message || '스트림 오류'));
-        const dc = j.choices?.[0]?.delta?.content;
-        if (dc) { content += dc; onDelta(content); }
+        const d = j.choices?.[0]?.delta; if (!d) continue;
+        if (d.content) { content += d.content; onDelta(content); }
+        for (const tc of d.tool_calls || []) {
+          const c = calls[tc.index ?? 0] || (calls[tc.index ?? 0] = { id: '', type: 'function', function: { name: '', arguments: '' } });
+          if (tc.id) c.id = tc.id;
+          if (tc.function?.name) c.function.name += tc.function.name;
+          if (tc.function?.arguments) c.function.arguments += tc.function.arguments;
+        }
       }
     }
   } catch (e) {
-    if (e.name === 'AbortError') return content;
-    if (e instanceof TypeError) return content; // 중단/연결끊김: 받은 만큼 유지
+    if (e.name === 'AbortError' || e instanceof TypeError) return { content, tool_calls: calls.filter(Boolean) };
     throw e;
   }
-  return content;
+  return { content, tool_calls: calls.filter(Boolean) };
 }
 
 /* ── 연결 테스트 (닿음 / 키 / 모델 구분) ── */
@@ -198,10 +274,12 @@ async function connTest() {
 async function respond() {
   busy = true; updateButtons(); setWork(true);
   const bubble = addMsg({ who: 'claude', text: '…' });
-  let out = '', errored = false;
+  let out = '', errored = false, calls = [];
   try {
-    out = await streamLead((c) => { bubble.textContent = c; scrollDown(); });
-    if (!out) out = abort?.signal.aborted ? '(멈췄습니다)' : '(응답 없음)';
+    const r = await streamLead((c) => { bubble.textContent = c; scrollDown(); });
+    out = r.content; calls = r.tool_calls || [];
+    if (!out && !calls.length) out = abort?.signal.aborted ? '(멈췄습니다)' : '(응답 없음)';
+    if (!out && calls.length) out = '네, 실장님. 담당자에게 맡겨 착수하겠습니다.';
   } catch (e) {
     out = e.message; errored = true;
   }
@@ -209,7 +287,13 @@ async function respond() {
   chat.push({ who: 'claude', text: out }); saveChat();
   if (errored) { $('#conv').append(connTestBtn()); scrollDown(); }
   busy = false; abort = null; updateButtons();
-  // 대기 중인 말 처리
+  // 팀장이 담당자 배정을 요청하면 실제 팀 업무를 만든다
+  for (const tc of calls) {
+    if (tc.function?.name === 'assign_task') {
+      let a = {}; try { a = JSON.parse(tc.function.arguments || '{}'); } catch {}
+      await execAssign(a);
+    }
+  }
   if (queue.length) { const next = queue.shift(); setWork(false); sendNow(next); }
   else setWork(false);
 }
@@ -217,6 +301,106 @@ async function respond() {
 function sendNow(text) {
   chat.push({ who: 'me', text }); saveChat(); addMsg({ who: 'me', text });
   respond();
+}
+
+/* ── 담당자 배정 → 실제 팀 업무 생성 → 결과 폴링 ── */
+function pushLead(text) { addMsg({ who: 'claude', text }); chat.push({ who: 'claude', text }); saveChat(); }
+function taskId() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
+}
+function statusRow(id) {
+  const conv = $('#conv');
+  let row = conv.querySelector(`.taskstat[data-task="${id}"]`);
+  if (!row) { row = document.createElement('div'); row.className = 'taskstat'; row.dataset.task = id; conv.append(row); }
+  return row;
+}
+const polling = new Set();
+
+async function execAssign(a) {
+  const member = a.member, name = memberName(member);
+  if (!cfg) { pushLead('⚠ 저장소 설정이 없어 업무를 배정하지 못했습니다. 앱 ⚙ 설정을 확인해 주세요.'); return; }
+  if (!members.find((m) => m.id === member)) { pushLead(`⚠ "${member}" 담당자를 찾지 못했습니다.`); return; }
+  const id = taskId();
+  const task = { id, team: 'main', source: 'instruction', request: a.request || '', status: 'new', created_at: nowISO(), steps: [], assignees: [member] };
+  if (a.need_folder) { task.status = 'collecting'; task.drive = { stage: 'want_folder', name: (a.request || '').slice(0, 40), folder_id: null, folder_url: null, doc_url: null }; }
+  try {
+    await gh(teamPath(`tasks/${id}.json`), { method: 'PUT', body: JSON.stringify({ message: 'team: chat ' + id, content: b64enc(JSON.stringify(task, null, 1) + '\n') }) });
+  } catch (e) { pushLead('⚠ 업무 생성 실패: ' + (e.status ? 'GitHub ' + e.status : e.message)); return; }
+  const entry = { id, file: id + '.json', member, name, drive: !!a.need_folder };
+  pending.push(entry); savePending();
+  statusRow(id).textContent = `📋 ${name} 담당에게 전달했습니다 · 착수 중…`;
+  scrollDown();
+  pollTask(entry);
+}
+
+function pollTask(entry) {
+  if (polling.has(entry.id)) return;
+  polling.add(entry.id);
+  const retp = () => { if (polling.has(entry.id)) setTimeout(tick, document.hidden ? 20000 : 10000); };
+  async function tick() {
+    let task;
+    try { task = await getTeamJSON('tasks/' + entry.file); }
+    catch (e) { if (e.status === 404) { finishPending(entry); return; } retp(); return; }
+    if (task.drive) {
+      drawDriveBox(entry, task);
+      if (task.drive.stage === 'saved') { finishPending(entry); reportDone(entry, task); return; }
+      retp(); return;
+    }
+    if (task.status === 'done' || task.status === 'needs_check') { finishPending(entry); reportDone(entry, task); return; }
+    const label = { new: '대기', working: '작업 중', review: '검토 중' }[task.status] || task.status;
+    statusRow(entry.id).textContent = `📋 ${entry.name} 담당 · ${label}…`;
+    retp();
+  }
+  tick();
+}
+function finishPending(entry) {
+  polling.delete(entry.id);
+  pending = pending.filter((p) => p.id !== entry.id); savePending();
+  const row = $('#conv').querySelector(`.taskstat[data-task="${entry.id}"]`);
+  if (row) row.remove();
+}
+function reportDone(entry, task) {
+  const head = task.ignored ? '' : `✅ ${entry.name} 담당 보고`;
+  pushLead((head ? head + '\n\n' : '') + (task.result || task.reply || '(결과 없음)'));
+  if (task.drive && task.drive.doc_url) pushLead('📄 결과 문서: ' + task.drive.doc_url);
+}
+function drawDriveBox(entry, task) {
+  const d = task.drive, row = statusRow(entry.id); row.textContent = '';
+  const line = (t) => { const s = document.createElement('div'); s.textContent = t; row.append(s); };
+  if (d.stage === 'want_folder') line(`📁 ${entry.name} · 자료 폴더를 만드는 중입니다…`);
+  else if (d.stage === 'await_files') {
+    line('📁 자료를 폴더에 넣고 버튼을 누르세요');
+    if (d.folder_url) { const a = document.createElement('a'); a.href = d.folder_url; a.target = '_blank'; a.rel = 'noopener'; a.className = 'drivelink'; a.textContent = '드라이브 폴더 열기'; row.append(a); }
+    const b = document.createElement('button'); b.className = 'drivebtn'; b.textContent = '자료 다 넣었어요';
+    b.addEventListener('click', () => driveReadyChat(entry, b)); row.append(b);
+  } else if (d.stage === 'ready' || d.stage === 'ingested') line('자료를 읽어 팀에 전달하는 중입니다…');
+  else if (d.stage === 'writing') line('결과를 드라이브에 저장하는 중입니다…');
+  scrollDown();
+}
+async function driveReadyChat(entry, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const f = await gh(teamPath('tasks/' + entry.file));
+    const task = JSON.parse(b64dec(f.content));
+    if (!task.drive || task.drive.stage !== 'await_files') return;
+    task.drive.stage = 'ready';
+    await gh(teamPath('tasks/' + entry.file), { method: 'PUT', body: JSON.stringify({ message: 'team: drive ready ' + entry.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
+    drawDriveBox(entry, task);
+  } catch (e) { if (btn) btn.disabled = false; pushLead('⚠ ' + (e.status ? 'GitHub ' + e.status : e.message)); }
+}
+function resumePending() {
+  for (const entry of pending) { statusRow(entry.id).textContent = `📋 ${entry.name} 담당 · 진행 중…`; pollTask(entry); }
+}
+// 저장소에서 팀장 페르소나(lead.md)와 담당자 명단을 불러온다 (토큰 있을 때)
+async function loadTeamConfig() {
+  if (!cfg) return;
+  try {
+    const config = await getTeamJSON('config.json');
+    members = config?.teams?.[0]?.members || [];
+    const leadFile = config?.teams?.[0]?.lead?.prompt || 'roles/lead.md';
+    try { leadPrompt = b64dec((await gh(teamPath(leadFile))).content); } catch { /* 없으면 내장 프롬프트 사용 */ }
+  } catch { /* 설정 없으면 대화만 (배정 불가) */ }
 }
 
 /* ── 입력 ── */
@@ -243,6 +427,8 @@ function stop() { if (abort) abort.abort(); }
 function init() {
   initTheme();
   render();
+  resumePending();               // 껐다 켜도 진행 중이던 업무를 다시 따라간다
+  loadTeamConfig();              // 팀장 페르소나(lead.md)·담당자 명단 불러오기
   loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
   $('#themeBtn').addEventListener('click', toggleTheme);
   $('#reloadBtn').addEventListener('click', () => location.reload());
@@ -259,12 +445,15 @@ function init() {
   });
   // 자료 끌어다 놓기 / + 단추는 다음 단계에서 지원
   $('.plus-btn').addEventListener('click', () => {
-    $('#bandTask').textContent = '파일 첨부는 다음 단계에서 지원됩니다';
-    setTimeout(() => { if (!busy) $('#bandTask').textContent = '지금 하는 일 없음'; }, 2500);
+    $('#bandTask').textContent = '자료가 필요한 일은 팀장에게 말씀하세요 — 폴더를 만들어 드립니다';
+    setTimeout(() => { if (!busy) $('#bandTask').textContent = '지금 하는 일 없음'; }, 3000);
   });
   updateButtons();
   window.connTest = connTest;   // 콘솔에서도 호출 가능
-  // 다른 탭/앱에서 키를 바꾸면 반영
-  addEventListener('storage', (e) => { if (e.key === CK.or) or = lsGet(CK.or, or); });
+  // 다른 탭/앱에서 키·저장소 설정을 바꾸면 반영
+  addEventListener('storage', (e) => {
+    if (e.key === CK.or) or = lsGet(CK.or, or);
+    if (e.key === CK.cfg) { cfg = lsGet(CK.cfg, cfg); loadTeamConfig(); }
+  });
 }
 document.addEventListener('DOMContentLoaded', init);

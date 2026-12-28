@@ -101,3 +101,9 @@ body{background:var(--bg); color:var(--text); overflow:hidden}
 /* 연결 테스트 버튼 */
 .conntest{font-size:13px;font-weight:600;color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent);border:1px solid color-mix(in srgb,var(--blue) 30%,transparent);border-radius:14px;padding:6px 14px;cursor:pointer}
 .conntest:active{opacity:.8}
+
+/* 담당자 배정 진행 상태 줄 + 자료 폴더 */
+.taskstat{align-self:center; max-width:86%; margin:4px auto; padding:8px 14px; font-size:13px; font-weight:600; color:var(--muted); background:var(--gray); border-radius:14px; text-align:center; display:flex; flex-direction:column; align-items:center; gap:7px}
+.taskstat .drivelink{color:var(--blue); font-weight:700; text-decoration:none}
+.taskstat .drivebtn{font-size:13px; font-weight:700; color:#fff; background:var(--blue); border:0; border-radius:13px; padding:7px 16px; cursor:pointer}
+.taskstat .drivebtn:disabled{opacity:.5; cursor:default}
