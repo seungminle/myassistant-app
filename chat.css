@@ -107,3 +107,5 @@ body{background:var(--bg); color:var(--text); overflow:hidden}
 .taskstat .drivelink{color:var(--blue); font-weight:700; text-decoration:none}
 .taskstat .drivebtn{font-size:13px; font-weight:700; color:#fff; background:var(--blue); border:0; border-radius:13px; padding:7px 16px; cursor:pointer}
 .taskstat .drivebtn:disabled{opacity:.5; cursor:default}
+.taskstat .cancelbtn{font-size:12px; font-weight:600; color:var(--muted); background:transparent; border:1px solid var(--gray); border-radius:12px; padding:5px 13px; cursor:pointer}
+.taskstat .cancelbtn:disabled{opacity:.5; cursor:default}

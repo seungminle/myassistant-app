@@ -81,7 +81,7 @@ const TOOLS = [{
       properties: {
         member: { type: 'string', description: '담당자 id (아래 명단에서 하나)' },
         request: { type: 'string', description: '담당자에게 전달할 업무 내용. 실장님 지시를 명확한 한 문단으로.' },
-        need_folder: { type: 'boolean', description: '자료 파일(첨부)이 있어야 하는 업무면 true. 그러면 자료 폴더를 만든다.' },
+        need_folder: { type: 'boolean', description: '기본값 false. 실장님이 처리할 **파일을 직접 올려줘야만** 되는 업무(예: "이 자료 분석해줘, 폴더에 넣을게")에만 true. 메일·공문·안내문 초안 작성, 정리, 조사처럼 지시 내용만으로 할 수 있는 일은 false. 주제에 메일·파일·보고서가 나와도 실장님이 올릴 파일이 없으면 false.' },
       },
       required: ['member', 'request'],
     },
@@ -103,6 +103,7 @@ function buildSys() {
     '- 시간이 걸리는 실제 업무(자료 조사·문서/공문 작성·분석 등)는 직접 쓰지 말고 반드시 assign_task 도구로 담당자에게 배정한다. 배정할 땐 간단히 "○○ 담당에게 맡겨 착수하겠습니다" 한 줄로 답한다(결과는 담당자가 끝내면 따로 올라온다).',
     '- 간단한 질문·확인·판단·대화는 도구 없이 바로 답한다.',
     '- 어떤 담당자인지 애매하면 가장 가까운 한 명을 골라 배정하되, 왜 그 담당인지 한 줄 덧붙인다.',
+    '- 자료 폴더(need_folder=true)는 실장님이 **파일을 직접 올려줘야** 처리되는 일에만 쓴다. 메일·공문·안내문 초안, 정리, 조사처럼 지시만으로 되는 일은 need_folder 없이 바로 배정한다. 지시에 "메일·보고서·파일"이 나와도 실장님이 올릴 파일이 없으면 폴더를 만들지 않는다.',
   ].join('\n');
   return base + roster + guide;
 }
@@ -376,7 +377,20 @@ function drawDriveBox(entry, task) {
     b.addEventListener('click', () => driveReadyChat(entry, b)); row.append(b);
   } else if (d.stage === 'ready' || d.stage === 'ingested') line('자료를 읽어 팀에 전달하는 중입니다…');
   else if (d.stage === 'writing') line('결과를 드라이브에 저장하는 중입니다…');
+  if (d.stage === 'want_folder' || d.stage === 'await_files') {   // 자료 받기 전이면 취소 가능
+    const c = document.createElement('button'); c.className = 'cancelbtn'; c.textContent = '이 업무 취소';
+    c.addEventListener('click', () => cancelTask(entry, c)); row.append(c);
+  }
   scrollDown();
+}
+async function cancelTask(entry, btn) {       // 잘못 만든 자료 폴더 업무 취소(삭제)
+  if (btn) btn.disabled = true;
+  try {
+    const f = await gh(teamPath('tasks/' + entry.file));
+    await gh(teamPath('tasks/' + entry.file), { method: 'DELETE', body: JSON.stringify({ message: 'team: cancel ' + entry.id, sha: f.sha }) });
+  } catch (e) { if (e.status !== 404) { if (btn) btn.disabled = false; pushLead('⚠ 취소 실패: ' + (e.status ? 'GitHub ' + e.status : e.message)); return; } }
+  finishPending(entry);
+  pushLead(`🚫 ${entry.name} 담당 업무를 취소했습니다.`);
 }
 async function driveReadyChat(entry, btn) {
   if (btn) btn.disabled = true;
