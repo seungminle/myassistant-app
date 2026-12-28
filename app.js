@@ -398,7 +398,7 @@ async function directTask(t, role, mode, el) {   // mode: assign(정리완료) |
       task.ignored = false; task.needs_check = false; task.assignees = [role];
       if (mode === 'assign') { task.status = 'done'; }
       else {                                                    // 초안/답장: 다시 큐에 넣어 담당자가 작성 -> 팀장 검토
-        task.status = 'new';
+        task.status = 'new'; task.queued_at = nowISO();         // 재큐 시각 기준으로 '지연' 판단
         if (!task.importance || task.importance === '하') task.importance = '중';
         task.action = mode === 'reply' ? '첨부를 읽고 답장(회신) 초안을 작성한다' : '첨부파일을 읽고 초안을 작성한다';
         if (!/초안/.test(task.request || '')) task.request = (task.request || '') + (mode === 'reply' ? ' — 답장 초안' : ' — 초안 작성');
@@ -407,7 +407,7 @@ async function directTask(t, role, mode, el) {   // mode: assign(정리완료) |
     await gh(teamPath('tasks/' + t.file), { method: 'PUT', body: JSON.stringify({ message: 'team: direct ' + t.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
     if (mode === 'draft' || mode === 'reply') openTasks.add(t.id);
     if (mode === 'ignore') openTasks.delete(t.id);                   // 무시하면 바로 접히게
-    Object.assign(t, { assignees: task.assignees, status: task.status, needs_check: task.needs_check, importance: task.importance, action: task.action, request: task.request, ignored: task.ignored, ignored_at: task.ignored_at, result: task.result, sha: null });
+    Object.assign(t, { assignees: task.assignees, status: task.status, needs_check: task.needs_check, importance: task.importance, action: task.action, request: task.request, ignored: task.ignored, ignored_at: task.ignored_at, queued_at: task.queued_at, result: task.result, sha: null });
     lsSet(LS.team, team); render();                                   // 먼저 화면에 반영
     if (mode !== 'restore') appendAssignMemory(task, mode === 'ignore').catch((e) => console.warn('배정 기록 실패(처리는 됨):', e));  // 학습 기록은 비필수
   } catch (e) { alert(errMsg(e)); if (el) el.disabled = false; }
@@ -491,9 +491,29 @@ async function saveGuide(id, text) {
   await gh(teamPath('config.json'), { method: 'PUT', body: JSON.stringify({ message: 'team: guide ' + id, content: b64enc(JSON.stringify(config, null, 1) + '\n'), sha: f.sha }) });
   team.config = config; lsSet(LS.team, team); render();
 }
+function prefillInstruction(t) {          // 메일 제목을 '팀에게 지시하세요' 칸에 넣어 준다 (매번 복붙 대신)
+  const ta = $('#teamText'); if (!ta) return;
+  const title = String(t.request || t.mail?.subject || '').replace(/^✉\s*/, '').trim();
+  if (!title) return;
+  ta.value = (ta.value.trim() ? ta.value.trim() + ' ' : '') + title;
+  ta.focus();
+  try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {}
+  ta.scrollIntoView({ block: 'nearest' });
+}
+function attachPrefill(el, t) {            // 더블클릭 또는 길게 누르면 제목을 지시창에 입력
+  const onCtl = (e) => e.target.closest('button, select, a, input, textarea');
+  el.addEventListener('dblclick', (e) => { if (onCtl(e)) return; e.preventDefault(); prefillInstruction(t); });
+  let timer = 0, longed = false, sx = 0, sy = 0;
+  const cancel = () => clearTimeout(timer);
+  el.addEventListener('pointerdown', (e) => { if (onCtl(e)) return; longed = false; sx = e.clientX; sy = e.clientY; timer = setTimeout(() => { longed = true; prefillInstruction(t); if (navigator.vibrate) navigator.vibrate(15); }, 480); });
+  el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) cancel(); });
+  el.addEventListener('pointerup', cancel);
+  el.addEventListener('pointercancel', cancel);
+  el.addEventListener('click', (e) => { if (longed) { e.preventDefault(); e.stopPropagation(); longed = false; } }, true);  // 롱프레스 뒤 열림/닫힘 방지
+}
 function teamCard(t) {
   const mail = t.source === 'mail';
-  const late = t.status === 'new' && Date.now() - Date.parse(t.created_at) > 3 * 60e3;
+  const late = t.status === 'new' && Date.now() - Date.parse(t.queued_at || t.created_at) > 5 * 60e3;
   const d = h('details', { class: 'card vid task' + (mail ? ' mail' : '') + (t.ignored ? ' ignored' : '') },
     h('summary', {},
       h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
@@ -503,7 +523,7 @@ function teamCard(t) {
     h('div', { class: 'taskbody' },
       mail && h('div', { class: 'mailmeta muted' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')),
       mail && !teamActive(t) && taskControls(t),
-      late && h('div', { class: 'err' }, '3분 넘게 시작되지 않았습니다. 저장소의 Actions 탭을 확인하세요.'),
+      late && h('div', { class: 'err' }, '아직 시작되지 않았습니다. GitHub Actions 지연일 수 있으니(보통 1~3분), 계속 안 되면 저장소의 Actions 탭을 확인하세요.'),
       t.error && h('div', { class: 'err' }, t.error),
       t.result && mdBox(t.result, 'result'),
       t.audit && !t.audit.passed && h('div', { class: 'err' }, '감사 지적: ' + t.audit.issues.join(' / ')),
@@ -512,6 +532,7 @@ function teamCard(t) {
       h('button', { class: 'more', onclick: () => removeTeamTask(t) }, '기록 지우기')));
   d.open = !t.ignored && openTasks.has(t.id);                     // 무시한 카드는 항상 접힌 채로
   d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
+  if (mail) attachPrefill(d, t);                                   // 더블클릭/롱프레스 -> 제목을 지시창에
   return d;
 }
 const teamMobile = () => window.matchMedia('(max-width: 640px)').matches;   // 모바일은 지시 + 요약만
@@ -524,12 +545,14 @@ function teamSummaryLine(t) {
 }
 function teamCardCompact(t) {                 // 모바일: 펼침 없이 한 줄 요약
   const mail = t.source === 'mail';
-  return h('div', { class: 'card vid task compact' + (mail ? ' mail' : '') + (t.ignored ? ' ignored' : '') },
+  const el = h('div', { class: 'card vid task compact' + (mail ? ' mail' : '') + (t.ignored ? ' ignored' : '') },
     h('div', { class: 'crow' },
       h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
       t.importance && !t.ignored && h('span', { class: 'chip imp-' + t.importance }, t.importance),
       h('span', { class: 'chip st-' + (t.ignored ? 'ignored' : t.status) }, t.ignored ? '무시' : (TEAM_STATUS[t.status] || t.status))),
     t.ignored ? null : h('div', { class: 'muted sline' }, teamSummaryLine(t)));
+  if (mail) attachPrefill(el, t);                                   // 더블클릭/롱프레스 -> 제목을 지시창에
+  return el;
 }
 const IGNORE_HIDE_DAYS = 7;                                                // 무시한 것은 이 기간이 지나면 목록에서 자동으로 사라짐
 const teamOrder = (a, b) => ((a.ignored ? 1 : 0) - (b.ignored ? 1 : 0))   // 무시는 맨 아래로
@@ -1034,6 +1057,9 @@ $('#teamForm').addEventListener('submit', async (e) => {
   try { await sendTeamTask(text); box.value = ''; render(); loadTeam(); }
   catch (err) { alert(errMsg(err)); }                             // 실패하면 입력한 글은 남는다
   btn.disabled = false;
+});
+$('#teamText').addEventListener('keydown', (e) => {                // Enter=지시 전송, Shift+Enter=줄바꿈 (한글 조합 중엔 무시)
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); $('#teamForm').requestSubmit(); }
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'team') loadTeam(); });
 let teamWasMobile = teamMobile();
