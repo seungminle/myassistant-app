@@ -389,9 +389,10 @@ async function directTask(t, role, mode, el) {   // mode: assign(정리완료) |
     task.user_assigned = true;
     if (mode === 'ignore') {                                   // 무시: 완료 처리 + 접기 + 맨 아래로
       task.status = 'done'; task.ignored = true; task.needs_check = false;
+      task.ignored_at = nowISO();                              // 일정 기간 뒤 목록에서 자동으로 빠짐
       task.result = '🚫 무시 — 안 해도 되는 일로 지정했습니다.';
     } else if (mode === 'restore') {                           // 복구: 무시 취소 -> 다시 확인 필요로
-      task.status = 'needs_check'; task.ignored = false; task.needs_check = true;
+      task.status = 'needs_check'; task.ignored = false; task.needs_check = true; task.ignored_at = null;
       if (/^🚫 무시/.test(task.result || '')) task.result = '';
     } else {
       task.ignored = false; task.needs_check = false; task.assignees = [role];
@@ -406,7 +407,7 @@ async function directTask(t, role, mode, el) {   // mode: assign(정리완료) |
     await gh(teamPath('tasks/' + t.file), { method: 'PUT', body: JSON.stringify({ message: 'team: direct ' + t.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
     if (mode === 'draft' || mode === 'reply') openTasks.add(t.id);
     if (mode === 'ignore') openTasks.delete(t.id);                   // 무시하면 바로 접히게
-    Object.assign(t, { assignees: task.assignees, status: task.status, needs_check: task.needs_check, importance: task.importance, action: task.action, request: task.request, ignored: task.ignored, result: task.result, sha: null });
+    Object.assign(t, { assignees: task.assignees, status: task.status, needs_check: task.needs_check, importance: task.importance, action: task.action, request: task.request, ignored: task.ignored, ignored_at: task.ignored_at, result: task.result, sha: null });
     lsSet(LS.team, team); render();                                   // 먼저 화면에 반영
     if (mode !== 'restore') appendAssignMemory(task, mode === 'ignore').catch((e) => console.warn('배정 기록 실패(처리는 됨):', e));  // 학습 기록은 비필수
   } catch (e) { alert(errMsg(e)); if (el) el.disabled = false; }
@@ -448,6 +449,7 @@ function orgNode(m, role) {
     h('div', { class: 'ohead' }, h('b', {}, m.name),
       role === 'member' ? h('span', { class: 'cnt' + (acts.length ? ' on' : '') }, acts.length ? acts.length + '건' : '대기') : null,
       h('span', { class: 'gdot' }, m.guide ? '✎' : '＋')));
+  if (m.model) node.append(h('div', { class: 'omodel' }, '(' + m.model.split('/').pop() + ')'));
   if (role === 'member' && acts.length) node.append(h('div', { class: 'otasks' },
     ...acts.slice(0, 4).map((t) => h('span', { class: 'otask' + (t.status !== 'new' ? ' run' : '') }, shortTitle(t))),
     acts.length > 4 ? h('span', { class: 'otask more' }, '+' + (acts.length - 4)) : null));
@@ -529,12 +531,14 @@ function teamCardCompact(t) {                 // 모바일: 펼침 없이 한 �
       h('span', { class: 'chip st-' + (t.ignored ? 'ignored' : t.status) }, t.ignored ? '무시' : (TEAM_STATUS[t.status] || t.status))),
     t.ignored ? null : h('div', { class: 'muted sline' }, teamSummaryLine(t)));
 }
+const IGNORE_HIDE_DAYS = 7;                                                // 무시한 것은 이 기간이 지나면 목록에서 자동으로 사라짐
 const teamOrder = (a, b) => ((a.ignored ? 1 : 0) - (b.ignored ? 1 : 0))   // 무시는 맨 아래로
   || String(b.created_at || '').localeCompare(String(a.created_at || ''));  // 그 안에서는 최근 날짜 위로
+const ignoreFresh = (t) => !t.ignored || (Date.now() - Date.parse(t.ignored_at || t.created_at || 0)) < IGNORE_HIDE_DAYS * 864e5;
 function renderTeam(list) {
   if (teamErr) list.append(h('div', { class: 'empty small' }, teamErr));
   const emptyMsg = () => h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다');
-  const tasks = team.tasks.slice().sort(teamOrder);
+  const tasks = team.tasks.filter(ignoreFresh).slice().sort(teamOrder);
   if (teamMobile()) {                                   // 모바일: 간단 화면 (조직도 없이 한 줄 요약)
     if (!tasks.length) list.append(emptyMsg());
     list.append(...tasks.map(teamCardCompact));
