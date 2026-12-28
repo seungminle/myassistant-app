@@ -496,6 +496,43 @@ function buildOrg() {                  // 조직도: 스케줄러 → 팀장(+�
   for (const m of c.members) org.append(row(orgNode(m, 'member'), nodeBusy(m, 'member')));
   return org;
 }
+/* ---------- 데스크탑 대시보드: 요약 스탯 + 담당자 카드 (기존 조직도·피드 위에 덧붙임) ---------- */
+const MEMBER_COLORS = { gov: '#5aa0ff', iaea: '#43c9b0', mgmt: '#e8a24a', ops: '#c77dff', research: '#7ee081', personal: '#ff9eb5' };
+function teamStats() {                                      // 실제 집계
+  const ts = team.tasks.filter((t) => !t.ignored);
+  return {
+    mailReview: ts.filter((t) => t.source === 'mail' && t.status === 'needs_check').length,   // 확인이 필요한 메일
+    replyWait: ts.filter((t) => t.reply && String(t.reply).trim()).length,                    // 보낼 회신 초안
+    active: ts.filter(teamActive).length,                                                     // 팀이 지금 처리 중
+  };
+}
+function memberCard(m) {
+  const mine = team.tasks.filter((t) => !t.ignored && t.assignees?.includes(m.id));
+  const active = memberActive(m.id).length;
+  const cost = mine.reduce((s, t) => s + (t.cost || 0), 0);
+  const card = h('div', { class: 'mcard' + (active ? ' busy' : ''), style: '--mc:' + (MEMBER_COLORS[m.id] || 'var(--accent)'),
+      title: (m.model || '') + ' · 클릭해 역할 지침 설정' },
+    h('div', { class: 'mcard-h' }, h('b', {}, m.name),
+      m.model ? h('span', { class: 'mcard-model' }, m.model.split('/').pop()) : null,
+      m.guide ? h('span', { class: 'mcard-gdot' }, '✎') : null),
+    h('div', { class: 'mcard-duty' }, m.duties || ''),
+    h('div', { class: 'mcard-foot' },
+      h('span', { class: 'mstat' }, h('b', {}, String(mine.length)), '건' + (active ? ' · 진행 ' + active : '')),
+      h('span', { class: 'mstat' }, h('b', {}, cost ? '$' + cost.toFixed(2) : '$0'), ' 사용')));
+  card.onclick = () => editGuide(m);
+  return card;
+}
+function teamDash() {
+  const c = team.config?.teams?.[0]; if (!c) return null;
+  const s = teamStats();
+  const stat = (label, n, cls) => h('div', { class: 'dstat ' + cls }, h('div', { class: 'dnum' }, String(n)), h('div', { class: 'dlbl' }, label));
+  return h('div', { class: 'teamdash' },
+    h('div', { class: 'dstats' },
+      stat('메일 검토', s.mailReview, 'blue'),
+      stat('회신 대기', s.replyWait, 'gold'),
+      stat('진행 중', s.active, 'green')),
+    h('div', { class: 'mcards' }, ...c.members.map(memberCard)));
+}
 function editGuide(m) {                // 담당자별 역할 지침(문체·용어·파일형식·메일방식) 편집
   const ov = h('div', { class: 'goverlay' });
   const ta = h('textarea', { class: 'gta', placeholder: '예) 한글(HWP) 공문 위주. 문체는 “~함/~음”. 메일은 격식 갖춰 간결히. 용어: …' });
@@ -603,6 +640,7 @@ function renderTeam(list) {
     h('summary', {}, h('span', { class: 'vt' }, `건너뛴 민감 메일 ${skipped.length}건`), h('span', { class: 'muted vd' }, '모델에 보내지 않음')),
     h('div', { class: 'taskbody' }, ...skipped.slice().reverse().slice(0, 20).map((e) =>
       h('div', { class: 'mailmeta muted' }, `${e.subject || '(제목 없음)'} — ${e.reason || ''}`)))) : null;
+  list.append(teamDash());                               // 요약 스탯 + 담당자 카드 (덧붙임)
   list.append(h('div', { class: 'teamwrap' },
     h('div', { class: 'tleft' }, buildOrg(), skipEl),
     h('div', { class: 'tright' }, tasks.length ? null : emptyMsg(), ...tasks.map(teamCard))));
