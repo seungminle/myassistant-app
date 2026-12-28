@@ -310,3 +310,41 @@ details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(-
 /* 팀 탭 → 팀장 채팅방 열기 링크 */
 .chatlink{display:block;width:100%;margin:0 0 12px;background:var(--accent);color:#202124;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:700;cursor:pointer}
 .chatlink:active{opacity:.85}
+
+/* ===== 팀 탭 대시보드 (데스크탑 3열 / 모바일 목록) ===== */
+.dash3{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.05fr) minmax(0,.92fr);gap:16px;align-items:start}
+.dcol{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dcol-chat{position:sticky;top:72px}
+.dashm{display:flex;flex-direction:column;gap:14px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 15px;box-shadow:0 2px 12px -7px rgba(0,0,0,.55)}
+.panel-h{display:flex;align-items:center;gap:8px;margin-bottom:11px}
+.panel-h .pt{font-size:15px;font-weight:700;letter-spacing:-.2px}
+.panel-h .pcount{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--raised);color:var(--muted);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.panel-h .pcount.on{background:var(--accent);color:#202124}
+.panel-h .pnote{margin-left:auto;font-size:12px;color:var(--muted)}
+.dash-iframe{width:100%;height:calc(100vh - 96px);min-height:520px;border:0;border-radius:18px;background:var(--card);box-shadow:0 2px 12px -7px rgba(0,0,0,.55)}
+.mcards.col{grid-template-columns:1fr}
+/* 패널 안 목록 행 */
+.prow{border-top:1px solid var(--line);padding:11px 2px}
+.panel-h + .prow{border-top:0;padding-top:2px}
+.prow-top,.prow.appr summary{display:flex;align-items:baseline;gap:8px}
+.prow.appr summary{list-style:none;cursor:pointer}
+.prow.appr summary::-webkit-details-marker{display:none}
+.prow-t{flex:1;font-size:14px;font-weight:600;line-height:1.35;word-break:break-word}
+.prow-sub{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.4;word-break:break-word}
+.prow.mail.act{opacity:.92}
+.prow-body{padding-top:8px}
+.prow-acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.prow-acts .more.mini{width:auto;padding:5px 11px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--text);font-size:12.5px;cursor:pointer}
+.prow-acts .more.mini.primary{background:var(--accent);color:#202124;border-color:var(--accent);font-weight:700}
+.prow-acts .more.mini.ghost{color:var(--muted);background:transparent;border-style:dashed}
+.prow .result{margin-top:8px}
+/* 반응형: 좁은 데스크탑은 채팅을 아래로, 더 좁으면 1열 */
+@media (max-width:1040px){
+  .dash3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .dcol-chat{grid-column:1 / -1;position:static}
+  .dash-iframe{height:72vh}
+}
+@media (max-width:760px) and (min-width:641px){
+  .dash3{grid-template-columns:1fr}
+}
