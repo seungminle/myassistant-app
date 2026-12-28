@@ -118,7 +118,8 @@ const saveChat = () => lsSet(CK.chat, chat.slice(-80));
 function apiHistory() {
   return chat.slice(-20).map((m) => ({ role: m.who === 'me' ? 'user' : 'assistant', content: m.text }));
 }
-const cleanKey = () => (or.key || '').trim();
+// 공백·줄바꿈·비ASCII(한글/특수문자) 제거: 헤더에 못 쓰는 글자를 걸러낸다
+const cleanKey = () => (or.key || '').replace(/[^\x21-\x7E]/g, '');
 async function streamLead(onDelta) {
   abort = new AbortController();
   let res;

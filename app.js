@@ -17,6 +17,8 @@ let cfg = lsGet(LS.cfg, null);                       // { repo, token }
 let cache = lsGet(LS.cache, { todos: { items: [], sha: null }, ideas: { items: [], sha: null } });
 let queue = lsGet(LS.queue, []);                     // 아직 저장되지 않은 변경들
 let or = lsGet(LS.or, { key: '', model: DEFAULT_MODEL });   // OpenRouter 키/모델 (이 기기에만 저장)
+// 키에 섞인 공백·줄바꿈·비ASCII(한글/특수문자) 제거: 헤더에 못 쓰는 글자를 걸러 fetch 오류를 막는다
+const orKey = () => (or.key || '').replace(/[^\x21-\x7E]/g, '');
 let chat = lsGet(LS.chat, []);                               // [{role, content, actions?, error?}]
 let chatBusy = false;
 let tab = 'todos';          // all | todos(할 일+아이디어) | chat | brief | events
@@ -285,7 +287,7 @@ async function ensureDigest(force) {
   try {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
+      headers: { Authorization: 'Bearer ' + orKey(), 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
       body: JSON.stringify({ model: DIGEST_MODEL, max_tokens: 700, messages: [{ role: 'user', content:
         `다음은 최근 48시간 동안 올라온 시황 유튜브 영상 ${list.length}개의 요약입니다.\n가장 중요한 내용을 한국어로 정확히 5줄로 정리하세요. 각 줄은 "- "로 시작하고 한 줄에 60자 안팎, 지수와 종목과 수치는 요약에 나온 그대로 쓰고 없는 내용은 만들지 마세요. 화자의 의견은 의견이라고 드러나게 쓰세요. 5줄 외에는 아무것도 쓰지 마세요.\n\n${src}` }] }),
     });
@@ -915,7 +917,7 @@ async function streamStep(msgs) {
   try {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
+      headers: { Authorization: 'Bearer ' + orKey(), 'Content-Type': 'application/json', 'X-Title': 'My Assistant' },
       body: JSON.stringify({ model: or.model || DEFAULT_MODEL, messages: msgs, tools: TOOLS, max_tokens: 2000, stream: true, ...(or.web !== false ? { plugins: [{ id: 'web', max_results: 3 }] } : {}) }),
     });
   } catch { throw new Error('오프라인이거나 네트워크 오류입니다'); }
@@ -1191,7 +1193,7 @@ $('#cfgForm').addEventListener('submit', async (e) => {
   } catch (e2) { cfg = prev; return fail(errMsg(e2)); }
   if (prev && prev.repo !== repo) { cache = { todos: { items: [], sha: null }, ideas: { items: [], sha: null } }; queue = []; }
   lsSet(LS.cfg, cfg); persist();
-  or = { key: $('#cfgOrKey').value.trim() || or.key, model: $('#cfgOrModel').value.trim() || DEFAULT_MODEL, web: or.web, auto: or.auto };
+  or = { key: $('#cfgOrKey').value.replace(/[^\x21-\x7E]/g, '') || or.key, model: $('#cfgOrModel').value.trim() || DEFAULT_MODEL, web: or.web, auto: or.auto };
   lsSet(LS.or, or);
   btn.disabled = false; dlg.close(); render(); flush();
 });
