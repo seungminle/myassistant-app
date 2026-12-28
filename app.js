@@ -646,17 +646,20 @@ async function ackTask(t, el) {              // 결재 확인 완료 -> 완료 �
     Object.assign(t, { status: 'done', needs_check: false, sha: null }); lsSet(LS.team, team); render();
   } catch (e) { alert(errMsg(e)); if (el) el.disabled = false; }
 }
-function mailRow(t) {                        // 메일 검토·승인 한 건
+function mailRow(t) {                        // 메일 검토·승인 한 건 (제목만 → 누르면 펼침)
   const active = teamActive(t);
-  const row = h('div', { class: 'prow mail' + (active ? ' act' : '') },
-    h('div', { class: 'prow-top' },
+  const d = h('details', { class: 'prow mail' + (active ? ' act' : '') },
+    h('summary', {},
       h('span', { class: 'prow-t' }, String(t.request || t.mail?.subject || '(제목 없음)').replace(/^✉\s*/, '')),
       h('span', { class: 'chip st-' + t.status }, TEAM_STATUS[t.status] || t.status)),
-    (t.mail?.from || t.due) ? h('div', { class: 'prow-sub' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')) : null,
-    active ? h('div', { class: 'prow-sub' }, (t.current ? t.current + ' ' : '') + '처리 중…') : taskControls(t),
-    t.result ? mdBox(t.result, 'result') : null);
-  attachPrefill(row, t);
-  return row;
+    h('div', { class: 'prow-body' },
+      (t.mail?.from || t.due) ? h('div', { class: 'prow-sub' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')) : null,
+      active ? h('div', { class: 'prow-sub' }, (t.current ? t.current + ' ' : '') + '처리 중…') : taskControls(t),
+      t.result ? mdBox(t.result, 'result') : null));
+  d.open = openTasks.has(t.id);
+  d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
+  attachPrefill(d, t);
+  return d;
 }
 function mailPanel(mobile) {
   const mails = team.tasks.filter((t) => !t.ignored && t.source === 'mail').slice().sort(teamOrder);

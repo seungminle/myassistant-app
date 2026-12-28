@@ -327,9 +327,9 @@ details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(-
 /* 패널 안 목록 행 */
 .prow{border-top:1px solid var(--line);padding:11px 2px}
 .panel-h + .prow{border-top:0;padding-top:2px}
-.prow-top,.prow.appr summary{display:flex;align-items:baseline;gap:8px}
-.prow.appr summary{list-style:none;cursor:pointer}
-.prow.appr summary::-webkit-details-marker{display:none}
+.prow-top,.prow summary{display:flex;align-items:baseline;gap:8px}
+.prow summary{list-style:none;cursor:pointer}
+.prow summary::-webkit-details-marker{display:none}
 .prow-t{flex:1;font-size:14px;font-weight:600;line-height:1.35;word-break:break-word}
 .prow-sub{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.4;word-break:break-word}
 .prow.mail.act{opacity:.92}
