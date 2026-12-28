@@ -106,7 +106,7 @@ function render() {
   if (!chat.length) {
     const hint = document.createElement('div'); hint.className = 'hint';
     hint.textContent = or.key ? '팀장님에게 무엇이든 말해 보세요.' : '⚙ 먼저 앱 설정에 OpenRouter 키를 넣어 주세요.';
-    conv.append(hint);
+    conv.append(hint, connTestBtn());
   }
   for (const m of chat) addMsg(m);
   scrollDown();
@@ -118,17 +118,21 @@ const saveChat = () => lsSet(CK.chat, chat.slice(-80));
 function apiHistory() {
   return chat.slice(-20).map((m) => ({ role: m.who === 'me' ? 'user' : 'assistant', content: m.text }));
 }
+const cleanKey = () => (or.key || '').trim();
 async function streamLead(onDelta) {
   abort = new AbortController();
   let res;
   try {
     res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
-      headers: { Authorization: 'Bearer ' + or.key, 'Content-Type': 'application/json', 'X-Title': 'Team Chat' },
+      headers: { Authorization: 'Bearer ' + cleanKey(), 'Content-Type': 'application/json', 'X-Title': 'Team Chat' },
       body: JSON.stringify({ model: LEAD_MODEL, messages: [{ role: 'system', content: LEAD_SYS }, ...apiHistory()], max_tokens: 1500, stream: true }),
       signal: abort.signal,
     });
-  } catch (e) { if (e.name === 'AbortError') return ''; throw new Error('오프라인이거나 네트워크 오류입니다'); }
+  } catch (e) {
+    if (e.name === 'AbortError') return '';
+    throw new Error('연결 실패: ' + (e.message || e.name) + '\n(아래 "연결 테스트"로 원인을 확인하세요)');
+  }
   if (!res.ok) {
     let d = null; try { d = await res.json(); } catch {}
     if (res.status === 401) throw new Error('OpenRouter 키가 유효하지 않습니다 (앱 ⚙ 설정에서 확인)');
@@ -162,18 +166,47 @@ async function streamLead(onDelta) {
   return content;
 }
 
+/* ── 연결 테스트 (닿음 / 키 / 모델 구분) ── */
+function connTestBtn() {
+  const d = document.createElement('div'); d.className = 'hint';
+  const b = document.createElement('button'); b.className = 'conntest'; b.type = 'button';
+  b.textContent = '🔌 연결 테스트'; b.addEventListener('click', connTest);
+  d.append(b); return d;
+}
+async function connTest() {
+  const key = cleanKey();
+  let msg = '🔌 연결 테스트\n· 키: ' + (key ? `있음 (${key.length}자)` : '없음 — 앱 ⚙ 설정에 OpenRouter 키 필요');
+  const done = (t) => { addMsg({ who: 'claude', text: t }); chat.push({ who: 'claude', text: t }); saveChat(); };
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/models');
+    msg += '\n· OpenRouter 접속: ' + (r.ok ? '성공' : '응답 ' + r.status);
+  } catch (e) { done(msg + '\n· OpenRouter 접속 실패(차단/오프라인): ' + (e.message || e.name)); return; }
+  if (!key) { done(msg); return; }
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: LEAD_MODEL, messages: [{ role: 'user', content: 'ping' }], max_tokens: 5 }),
+    });
+    if (r.ok) msg += '\n· 키·모델: 정상 ✅ — 이제 대화됩니다. 다시 보내 보세요.';
+    else { let d = null; try { d = await r.json(); } catch {} msg += `\n· 키/모델 오류 ${r.status}: ${d?.error?.message || ''}`; }
+  } catch (e) { msg += '\n· 인증 호출 실패: ' + (e.message || e.name) + '\n  (키에 공백·줄바꿈 등 이상한 문자가 있으면 이 오류가 납니다 — 앱 설정에서 키를 지우고 다시 붙여넣어 보세요)'; }
+  done(msg);
+}
+
 async function respond() {
   busy = true; updateButtons(); setWork(true);
   const bubble = addMsg({ who: 'claude', text: '…' });
-  let out = '';
+  let out = '', errored = false;
   try {
     out = await streamLead((c) => { bubble.textContent = c; scrollDown(); });
     if (!out) out = abort?.signal.aborted ? '(멈췄습니다)' : '(응답 없음)';
   } catch (e) {
-    out = e.message;
+    out = e.message; errored = true;
   }
   bubble.textContent = out;
   chat.push({ who: 'claude', text: out }); saveChat();
+  if (errored) { $('#conv').append(connTestBtn()); scrollDown(); }
   busy = false; abort = null; updateButtons();
   // 대기 중인 말 처리
   if (queue.length) { const next = queue.shift(); setWork(false); sendNow(next); }
@@ -229,6 +262,7 @@ function init() {
     setTimeout(() => { if (!busy) $('#bandTask').textContent = '지금 하는 일 없음'; }, 2500);
   });
   updateButtons();
+  window.connTest = connTest;   // 콘솔에서도 호출 가능
   // 다른 탭/앱에서 키를 바꾸면 반영
   addEventListener('storage', (e) => { if (e.key === CK.or) or = lsGet(CK.or, or); });
 }

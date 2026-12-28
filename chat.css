@@ -97,3 +97,7 @@ body{background:var(--bg); color:var(--text); overflow:hidden}
 .atts{display:flex; flex-wrap:wrap; gap:6px; max-width:680px; margin:0 auto 6px}
 .atts .chip{font-size:12px; background:var(--gray); color:var(--text); border-radius:10px; padding:3px 9px; display:inline-flex; align-items:center; gap:6px}
 .atts .chip b{cursor:pointer}
+
+/* 연결 테스트 버튼 */
+.conntest{font-size:13px;font-weight:600;color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent);border:1px solid color-mix(in srgb,var(--blue) 30%,transparent);border-radius:14px;padding:6px 14px;cursor:pointer}
+.conntest:active{opacity:.8}
