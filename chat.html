@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>팀장 채팅</title>
+<script>if(/^Win/i.test(navigator.userAgentData?.platform || navigator.platform || '')) document.documentElement.dataset.ui='win';</script>
+<link rel="stylesheet" href="chat.css">
+
+<!-- [글꼴과 글자 위치] — 스펙 그대로 -->
+<style>
+@font-face{font-family:PLPretendard;src:url('fonts/PretendardVariable.woff2') format('woff2');font-weight:100 900;font-style:normal;font-display:swap}
+:root{--ui:-apple-system,BlinkMacSystemFont,"SF Pro Text","Apple SD Gothic Neo",system-ui,sans-serif}
+:root[data-ui="win"]{--ui:PLPretendard,"Pretendard Variable",Pretendard,system-ui,sans-serif}
+:root[data-ui="win"] .win-text{will-change:transform}
+body,button,textarea,input,select,option{font-family:var(--ui);font-synthesis:none;-webkit-font-smoothing:antialiased}
+body{letter-spacing:-.005em}
+.bubble{font-size:16px;line-height:1.3;letter-spacing:normal}
+.topbar{letter-spacing:-.3px}
+.usage-pill{justify-content:center;align-items:center;gap:1px;text-align:center;letter-spacing:0}
+.usage-pill b,.usage-pill small{text-align:center}
+:root{--tint:14%;--base:#fff;--deep:#000;--rim:#e2e2e8}
+:root.dark{--tint:26%;--base:#1d1d1f;--deep:#fff;--rim:#38383a}
+.letter,.brand-letter{--c:var(--person,#0a7cff);--t:color-mix(in srgb,var(--c) var(--tint),var(--base));--u:color-mix(in srgb,var(--c) 78%,var(--deep))}
+.letter,.brand-letter{background:var(--t);color:var(--u)}
+/* 작업 중인 얼굴 */
+#face .av-ring,.who-ring .av-ring{display:none;visibility:hidden;opacity:0;transition:none}
+#face[data-running] .av-ring,.who-ring[data-running] .av-ring{display:block;visibility:visible;opacity:1}
+#face:not([data-running]) .av-ring::before,#face:not([data-running]) .av-ring::after,.who-ring:not([data-running]) .av-ring::before,.who-ring:not([data-running]) .av-ring::after{animation:none}
+#face[data-running="gpt"]{--person:#2a8a7a}#face[data-running="gemini"]{--person:#e8710a}#face[data-running="grok"]{--person:#c43d8a}#face[data-running="seorin"]{--person:#8466b8}
+.who-ring{position:relative;display:block;flex:none;width:32px;height:32px;line-height:0;border-radius:50%}
+.who-ring .av-ring{inset:-8px}
+:is(#face,.who-ring) .av-ring::before,:is(#face,.who-ring) .av-ring::after{transition:--rc1 .35s ease,--rc2 .35s ease}
+[data-running="claude"] .av-ring,[data-running="claude"] .av-ring::before,[data-running="claude"] .av-ring::after{--rc1:#5ac8fa;--rc2:#0a7cff;--rc3:#7f72f2;--rc4:#2fc6d6;}
+[data-running="gpt"] .av-ring,[data-running="gpt"] .av-ring::before,[data-running="gpt"] .av-ring::after{--rc1:#7fd0c2;--rc2:#2a8a7a;--rc3:#4b9bd6;--rc4:#7cc96a;}
+[data-running="gemini"] .av-ring,[data-running="gemini"] .av-ring::before,[data-running="gemini"] .av-ring::after{--rc1:#fcad70;--rc2:#e8710a;--rc3:#ef6b7b;--rc4:#f2bd3c;}
+[data-running="grok"] .av-ring,[data-running="grok"] .av-ring::before,[data-running="grok"] .av-ring::after{--rc1:#f0a6cf;--rc2:#c43d8a;--rc3:#9a6ae8;--rc4:#f08a8a;}
+/* 대화 */
+.msg.recv{gap:7px;align-items:flex-start}
+.msg-avatar{flex:0 0 34px;width:34px;height:34px;overflow:hidden}
+.recv .stack{max-width:75%}
+.recv .bubble{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.recv{--gray:#e5e5ea}
+.dark .recv{--gray:#262629}
+.recv[data-who="gpt"]{--gray:#e2f1ee}.recv[data-who="gemini"]{--gray:#fcebdc}.recv[data-who="grok"]{--gray:#f8e6ef}
+.dark .recv[data-who="gpt"]{--gray:#1e3330}.dark .recv[data-who="gemini"]{--gray:#3a2a1c}.dark .recv[data-who="grok"]{--gray:#3b2135}
+.msg[data-who="gpt"]{--person:#2a8a7a}.msg[data-who="gemini"]{--person:#e8710a}.msg[data-who="grok"]{--person:#c43d8a}
+.recv .bubble{color:var(--text)}
+.dark .recv .bubble{color:#f2f2f5}
+.who{margin:0 0 5px 5px;font-size:12px;line-height:15px;font-weight:500;color:var(--person,#6c7689)}
+.who i{font-style:normal;font-weight:400;opacity:.62}
+.composer .input-pill{height:auto;min-height:42px;box-sizing:border-box;align-items:flex-end;box-shadow:none}
+.composer .input-pill:focus-within{border-color:#c9c9cd;box-shadow:none;outline:0}
+.composer .input-pill textarea{font-size:16px;line-height:1.4;padding:5px 0 1px;margin:0;max-height:120px;outline:0}
+.composer .input-pill textarea::placeholder{font-size:16px;letter-spacing:normal;color:#b0b0b5;opacity:1}
+.composer :is(.plus-btn,.send-btn,.stop-btn)[hidden]{display:none}
+.plus-btn svg{width:17px;height:17px}
+.send-btn svg,.stop-btn svg{width:18px;height:18px}
+.dark .composer{background:#1c1c1e;border-top-color:#38383a}
+.dark .composer .input-pill,.dark .composer .input-pill:focus-within{background:#2c2c2e;border-color:#3a3a3c}
+.dark .composer .input-pill textarea::placeholder{color:#8a8a8f}
+.dark .plus-btn{background:#2c2c2e}
+.dark .plus-btn svg path{stroke:#aeaeb2}
+.dark .stop-btn{background:#2b2b2f}
+</style>
+
+<!-- [아이콘·고리] — 스펙 그대로 붙여넣기 -->
+<style>
+@property --rc1{syntax:'<color>';inherits:false;initial-value:#5ac8fa}
+@property --rc2{syntax:'<color>';inherits:false;initial-value:#0a7cff}
+.av-ring::before,.av-ring::after{--rc1:#5ac8fa;--rc2:#0a7cff;}
+:root{--gi0:#b8b8b8; --gi1:#767676; --gi2:#3f3f3f; --gi3:#171717;
+    --gi-opacity:.76;}
+.dark{--gi0:#ffffff; --gi1:#d4d4d4; --gi2:#a0a0a0; --gi3:#6d6d6d;
+    --gi-opacity:.84;}
+.header-icon{position:relative;display:block;width:21px;height:21px;overflow:visible;shape-rendering:geometricPrecision;opacity:var(--gi-opacity)}
+
+.header-icon .gi-main,.header-icon .gi-detail{fill:none;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.header-icon .gi-detail{stroke-width:1.05}
+
+.av-ring{position:absolute;inset:-10px;pointer-events:none;isolation:isolate;z-index:1;border-radius:50%;--rc1:#5ac8fa;--rc2:#0a7cff;--rc3:#7f72f2;--rc4:#2fc6d6}
+.av-ring::before,.av-ring::after{position:absolute;content:"";border-radius:50%;inset:calc(16px - 30%)}
+.av-ring::after{background:conic-gradient(from 0deg, var(--rc2), var(--rc3) 60deg, var(--rc1) 125deg, color-mix(in srgb, var(--rc1) 35%, #0000) 165deg, var(--rc4) 215deg, var(--rc2) 275deg, color-mix(in srgb, var(--rc2) 45%, #0000) 320deg, var(--rc2));
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 160 160'%3E%3Cfilter id='b' color-interpolation-filters='sRGB' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='1.7'/%3E%3C/filter%3E%3Cg filter='url%28%23b%29'%3E%3Ccircle cx='60' cy='60' r='48.2' fill='none' stroke='%23000' stroke-width='4.0'/%3E%3C/g%3E%3Ccircle cx='60' cy='60' r='50.4' fill='none' stroke='%23000' stroke-width='1.9'/%3E%3C/svg%3E") center / 100% 100% no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 160 160'%3E%3Cfilter id='b' color-interpolation-filters='sRGB' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='1.7'/%3E%3C/filter%3E%3Cg filter='url%28%23b%29'%3E%3Ccircle cx='60' cy='60' r='48.2' fill='none' stroke='%23000' stroke-width='4.0'/%3E%3C/g%3E%3Ccircle cx='60' cy='60' r='50.4' fill='none' stroke='%23000' stroke-width='1.9'/%3E%3C/svg%3E") center / 100% 100% no-repeat; opacity:.9; animation:siB 4s linear infinite; will-change:transform;}
+  .av-ring::before{background:conic-gradient(from 180deg, var(--rc3), color-mix(in srgb, var(--rc3) 20%, #0000) 70deg, var(--rc4) 140deg, var(--rc1) 200deg, color-mix(in srgb, var(--rc1) 20%, #0000) 260deg, var(--rc2) 310deg, var(--rc3));
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 160 160'%3E%3Cfilter id='b' color-interpolation-filters='sRGB' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='2.2'/%3E%3C/filter%3E%3Cg filter='url%28%23b%29'%3E%3Ccircle cx='60' cy='60' r='51' fill='none' stroke='%23000' stroke-width='5.4'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 160 160'%3E%3Cfilter id='b' color-interpolation-filters='sRGB' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='2.2'/%3E%3C/filter%3E%3Cg filter='url%28%23b%29'%3E%3Ccircle cx='60' cy='60' r='51' fill='none' stroke='%23000' stroke-width='5.4'/%3E%3C/g%3E%3C/svg%3E") center / 100% 100% no-repeat; animation:siB 4s linear infinite reverse, siP 2s ease-in-out infinite alternate; will-change:transform, opacity;}
+  @keyframes siB{to{transform:rotate(360deg)}}
+  @keyframes siP{from{opacity:.35} to{opacity:.9}}
+
+#head .icons{position:absolute;top:35px;bottom:auto;height:30px;transform:none;display:flex;align-items:center;gap:0}
+.icon-btn svg.header-icon{stroke:none;z-index:1;opacity:var(--gi-opacity)}
+#themeBtn .header-icon:first-child{left:1.6px}
+#themeBtn .header-icon:last-child,.dark #themeBtn .header-icon:first-child{display:none}
+.dark #themeBtn .header-icon:last-child{display:block}
+@media(prefers-reduced-motion:reduce){.av-ring::before,.av-ring::after{animation:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="topbar">
+    <span class="usage-pill" id="usage"></span>
+    <span class="wx" id="wx"></span>
+  </div>
+
+  <div id="head" class="head">
+    <div class="icons left">
+      <button class="icon-btn" type="button" aria-label="사용량"></button>
+      <button class="icon-btn" type="button" aria-label="결재"></button>
+      <button class="icon-btn" type="button" aria-label="설정"></button>
+    </div>
+    <div class="face-wrap">
+      <div class="avatar" id="face"><span class="ring" aria-hidden="true"></span><span class="letter">팀</span></div>
+      <div class="name">팀장</div>
+      <div class="status" id="status">응답 대기 중</div>
+    </div>
+    <div class="icons right">
+      <button class="icon-btn" type="button" aria-label="메모"></button>
+      <button class="icon-btn" type="button" id="themeBtn" aria-label="테마 전환"></button>
+      <button class="icon-btn" type="button" id="reloadBtn" aria-label="새로고침"></button>
+    </div>
+  </div>
+
+  <div class="band" id="band">
+    <span class="dot"></span>
+    <span class="task" id="bandTask">지금 하는 일 없음</span>
+    <button class="toggle" id="bandToggle" type="button">펴기 <span class="tri"></span></button>
+    <div class="more">아직 쌓인 일이 없습니다</div>
+  </div>
+
+  <div class="scroll" id="scroll">
+    <div class="conv" id="conv"><div class="pad-top"></div></div>
+  </div>
+
+  <div class="composer">
+    <div class="atts" id="atts"></div>
+    <div class="inner">
+      <div class="input-pill" id="pill">
+        <button class="plus-btn" type="button" aria-label="파일이나 사진 올리기"><svg viewBox="0 0 24 24" fill="none"><path d="M12 6v12M6 12h12" stroke="#5a5a5f" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+        <textarea id="ta" rows="1" placeholder="메시지"></textarea>
+        <button class="send-btn" id="sendBtn" type="submit" aria-label="보내기" hidden><svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="stop-btn" id="stopBtn" type="button" aria-label="멈춤" hidden><svg viewBox="0 0 24 24" fill="#fff"><rect x="7" y="7" width="10" height="10" rx="2"/></svg></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- [아이콘·고리] 스크립트 — 스펙 그대로 붙여넣기 -->
+<script>
+(()=>{const buttons=[...document.querySelectorAll("#head .icons .icon-btn")];const r=document.querySelector("#face .ring");if(buttons.length!==6||!r)throw Error("상단 단추와 고리 확인");const svgs=[
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">\n          <defs>\n            <linearGradient id=\"remMain\" x1=\"5\" y1=\"3\" x2=\"20\" y2=\"21\" gradientUnits=\"userSpaceOnUse\">\n              <stop stop-color=\"var(--gi0)\"/><stop offset=\".46\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/>\n            </linearGradient>\n          </defs>\n          <path class=\"gi-main\" d=\"M20.05 7.9V6.3a2.1 2.1 0 0 0-2.1-2.1H6.65a2.7 2.7 0 0 0 0 5.4h13.4v8.1a2.1 2.1 0 0 1-2.1 2.1H6.65a2.7 2.7 0 0 1-2.7-2.7V6.9\" stroke=\"url(#remMain)\"/>\n          <path class=\"gi-detail\" d=\"M16.25 12.9h3.8v4.2h-3.8a2.1 2.1 0 0 1 0-4.2Z\" stroke=\"url(#remMain)\"/>\n          <path class=\"gi-main\" d=\"M16.45 15h.01\" stroke=\"url(#remMain)\"/>\n        </svg>",
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">\n          <defs>\n            <linearGradient id=\"apvMain\" x1=\"4\" y1=\"5\" x2=\"20\" y2=\"21\" gradientUnits=\"userSpaceOnUse\">\n              <stop stop-color=\"var(--gi0)\"/><stop offset=\".44\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/>\n            </linearGradient>\n          </defs>\n          <circle class=\"gi-main\" cx=\"12\" cy=\"12\" r=\"8.2\" stroke=\"url(#apvMain)\"/>\n          <path class=\"gi-main\" d=\"m8.1 12.1 2.8 2.8 5.5-5.5\" stroke=\"url(#apvMain)\"/>\n        </svg>",
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">\n          <defs>\n            <linearGradient id=\"modelMain\" x1=\"4\" y1=\"3\" x2=\"20\" y2=\"21\" gradientUnits=\"userSpaceOnUse\">\n              <stop stop-color=\"var(--gi0)\"/><stop offset=\".45\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/>\n            </linearGradient>\n          </defs>\n          <path class=\"gi-detail\" d=\"M3.2 6h3M10.2 6h10.6M3.2 12h10.9M18.1 12h2.7M3.2 18h4.9M12.1 18h8.7\" stroke=\"url(#modelMain)\"/>\n          <circle class=\"gi-main\" cx=\"8.2\" cy=\"6\" r=\"2\" stroke=\"url(#modelMain)\"/>\n          <circle class=\"gi-main\" cx=\"16.1\" cy=\"12\" r=\"2\" stroke=\"url(#modelMain)\"/>\n          <circle class=\"gi-main\" cx=\"10.1\" cy=\"18\" r=\"2\" stroke=\"url(#modelMain)\"/>\n        </svg>",
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">\n          <defs>\n            <linearGradient id=\"memoMain\" x1=\"3.5\" y1=\"3\" x2=\"20.5\" y2=\"21\" gradientUnits=\"userSpaceOnUse\">\n              <stop stop-color=\"var(--gi0)\"/><stop offset=\".48\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/>\n            </linearGradient>\n          </defs>\n          <path class=\"gi-main\" d=\"M6 3.3h9.2l4.9 4.9v10.7a1.8 1.8 0 0 1-1.8 1.8H5.7a1.8 1.8 0 0 1-1.8-1.8V5.1a1.8 1.8 0 0 1 1.8-1.8Z\" stroke=\"url(#memoMain)\"/>\n          <path class=\"gi-detail\" d=\"M15.2 3.6v4.6h4.6M7.3 11h9.4M7.3 14.3h7.5M7.3 17.6h5.3\" stroke=\"url(#memoMain)\"/>\n        </svg>",
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><defs><linearGradient id=\"themeMoonMainLive\" x1=\"6\" y1=\"3\" x2=\"19\" y2=\"21\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"var(--gi0)\"/><stop offset=\".46\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/></linearGradient></defs><path class=\"gi-main\" d=\"M19.9 14.8A8.35 8.35 0 0 1 9.2 4.1 8.35 8.35 0 1 0 19.9 14.8Z\" stroke=\"url(#themeMoonMainLive)\"/></svg><svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><defs><linearGradient id=\"themeSunMainLive\" x1=\"5\" y1=\"3\" x2=\"19\" y2=\"21\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"var(--gi0)\"/><stop offset=\".46\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/></linearGradient></defs><circle class=\"gi-main\" cx=\"12\" cy=\"12\" r=\"4.8\" stroke=\"url(#themeSunMainLive)\"/><path class=\"gi-main\" d=\"M12 3.4v1.8M12 18.8v1.8M5.4 5.4l1.3 1.3M17.3 17.3l1.3 1.3M3.4 12h1.8M18.8 12h1.8M5.4 18.6l1.3-1.3M17.3 6.7l1.3-1.3\" stroke=\"url(#themeSunMainLive)\"/></svg>",
+ "<svg class=\"header-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">\n          <defs>\n            <linearGradient id=\"reloadMain\" x1=\"5\" y1=\"3\" x2=\"20\" y2=\"20\" gradientUnits=\"userSpaceOnUse\"><stop stop-color=\"var(--gi0)\"/><stop offset=\".46\" stop-color=\"var(--gi1)\"/><stop offset=\"1\" stop-color=\"var(--gi3)\"/></linearGradient>\n          </defs>\n          <path class=\"gi-main\" d=\"M20 12a8 8 0 1 1-2.34-5.66L20 8.5\" stroke=\"url(#reloadMain)\"/>\n          <path class=\"gi-main\" d=\"M20 4.2v4.3h-4.3\" stroke=\"url(#reloadMain)\"/>\n        </svg>"
+];buttons.forEach((b,i)=>{b.innerHTML=svgs[i]});r.replaceChildren();r.classList.add("av-ring");})();
+</script>
+
+<!-- [작업 중인 얼굴] syncWork — 스펙 그대로 붙여넣기 -->
+<script>
+(()=>{
+if(window.syncWork)return;
+const keys=new Set(['claude','gpt','gemini','grok','seorin']);
+let live=new Set(), speaker='';
+function draw(){
+const show=(e,k)=>{
+if(!e)return;
+if(!live.has(k)){e.removeAttribute('data-running');return}
+if(e.dataset.running===k)return;
+e.style.setProperty('--ring-at',-(performance.now()%4000)+'ms');e.dataset.running=k
+};
+show(document.getElementById('face'),speaker);
+document.querySelectorAll('.member[data-worker]').forEach(card=>{
+let f=card.querySelector('.member-face');if(!f)return;
+let box=f.closest('.who-ring');
+if(!box){box=document.createElement('span');box.className='who-ring';f.before(box);box.append(f);
+const ring=document.createElement('span');ring.className='av-ring';ring.setAttribute('aria-hidden','true');box.append(ring)}
+show(box,card.dataset.worker)
+})
+}
+window.syncWork=(a=[],k='claude')=>{live=new Set(a.filter(x=>keys.has(x)));speaker=k;draw()};
+window.refreshWork=draw;draw()
+})();
+</script>
+
+<script src="chat.js"></script>
+</body>
+</html>

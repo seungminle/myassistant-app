@@ -1,7 +1,7 @@
 // 앱 껍데기만 캐시한다. GitHub API 응답(개인 데이터)은 절대 캐시하지 않는다.
-const V = 'ma-v30';
+const V = 'ma-v31';
 const SHARE = 'ma-share';   // 공유 메뉴로 받은 사진을 앱이 가져갈 때까지 잠시 보관
-const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'chat.html', 'chat.css', 'chat.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

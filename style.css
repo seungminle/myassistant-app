@@ -306,3 +306,7 @@ details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(-
 .grow{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
 .grow .primary{background:var(--accent);color:#202124;border:0;border-radius:8px;font-weight:700;padding:8px 16px;width:auto}
 .grow .more{width:auto;padding:8px 14px}
+
+/* 팀 탭 → 팀장 채팅방 열기 링크 */
+.chatlink{display:block;width:100%;margin:0 0 12px;background:var(--accent);color:#202124;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:700;cursor:pointer}
+.chatlink:active{opacity:.85}

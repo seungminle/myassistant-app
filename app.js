@@ -626,6 +626,7 @@ const teamOrder = (a, b) => ((a.ignored ? 1 : 0) - (b.ignored ? 1 : 0))   // 무
   || String(b.created_at || '').localeCompare(String(a.created_at || ''));  // 그 안에서는 최근 날짜 위로
 const ignoreFresh = (t) => !t.ignored || (Date.now() - Date.parse(t.ignored_at || t.created_at || 0)) < IGNORE_HIDE_DAYS * 864e5;
 function renderTeam(list) {
+  list.append(h('button', { class: 'chatlink', onclick: () => { location.href = 'chat.html'; } }, '💬 팀장과 채팅방 열기'));
   if (teamErr) list.append(h('div', { class: 'empty small' }, teamErr));
   const emptyMsg = () => h('div', { class: 'empty small' }, teamLoading ? '불러오는 중…' : '아직 지시한 업무가 없습니다');
   const tasks = team.tasks.filter(ignoreFresh).slice().sort(teamOrder);
