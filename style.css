@@ -196,6 +196,13 @@ img,table,pre{max-width:100%}
 #teamForm textarea{width:100%;box-sizing:border-box;background:transparent;color:var(--text);border:0;outline:0;font:inherit;resize:vertical}
 #teamForm .row{display:flex;align-items:center;gap:8px;margin-top:6px}
 #teamForm .hint{margin:0;font-size:12px}
+#teamForm .driveopt{font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#teamForm .driveopt input{margin:0}
+#teamForm select.driveopt{background:var(--soft);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:3px 6px;font:inherit;font-size:13px}
+.drivebox{background:var(--today-bg);border:1px solid var(--accent-d);border-radius:9px;padding:9px 11px;margin:8px 0;font-size:14px;line-height:1.5}
+.drivebox .dbt{font-weight:600;margin-bottom:6px}
+.chip.st-collecting{background:var(--today-bg);color:var(--today-fg)}
+@media (max-width:640px){#teamForm .driveopt{display:none!important}}
 /* 조직도: 왼쪽 스파인 트리 + 작업 중 지시 빛 */
 .org{position:relative;padding:14px 4px 18px 40px;display:flex;flex-direction:column;gap:14px;margin-bottom:8px}
 .org .spine{position:absolute;left:18px;top:28px;bottom:30px;width:2px;background:var(--line);border-radius:2px}

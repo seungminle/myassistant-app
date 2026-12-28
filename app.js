@@ -328,7 +328,7 @@ function renderBrief(list) {
 }
 
 /* ---------- 비서 팀: 지시를 데이터 저장소에 저장하면 GitHub Actions 가 처리하고, 여기서 진행상황을 본다 ---------- */
-const TEAM_STATUS = { new: '접수', working: '작업 중', review: '검토 중', done: '완료', needs_check: '확인 필요', failed: '실패' };
+const TEAM_STATUS = { new: '접수', working: '작업 중', review: '검토 중', done: '완료', needs_check: '확인 필요', failed: '실패', collecting: '자료 대기' };
 const teamActive = (t) => t.status === 'new' || t.status === 'working' || t.status === 'review';
 let team = lsGet(LS.team, { config: null, tasks: [] }), teamErr = '', teamLoading = false, teamTimer = 0;
 const openTasks = new Set();
@@ -352,14 +352,43 @@ async function loadTeam() {
   teamLoading = false;
   if (tab === 'team') render();
   clearTimeout(teamTimer);
-  if (tab === 'team' && team.tasks.some(teamActive)) teamTimer = setTimeout(() => { if (!document.hidden) loadTeam(); }, 10000);
+  if (tab === 'team' && team.tasks.some((t) => teamActive(t) || (t.drive && t.drive.stage !== 'saved'))) teamTimer = setTimeout(() => { if (!document.hidden) loadTeam(); }, 10000);
 }
-async function sendTeamTask(text) {
+async function sendTeamTask(text, opts = {}) {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   const id = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${Math.random().toString(36).slice(2, 6)}`;
-  const task = { id, team: 'main', request: text, status: 'new', created_at: nowISO(), steps: [] };
+  const task = { id, team: 'main', source: 'instruction', request: text, status: 'new', created_at: nowISO(), steps: [] };
+  if (opts.drive) {                                 // 자료 폴더 작업: 수집기가 폴더를 만들고 파일을 읽어 올 때까지 대기
+    task.status = 'collecting';
+    task.assignees = opts.assignee ? [opts.assignee] : [];
+    task.drive = { stage: 'want_folder', name: text.slice(0, 40), folder_id: null, folder_url: null, doc_url: null };
+  }
   const r = await gh(teamPath(`tasks/${id}.json`), { method: 'PUT', body: JSON.stringify({ message: 'team: new ' + id, content: b64enc(JSON.stringify(task, null, 1) + '\n') }) });
   team.tasks.unshift({ ...task, file: id + '.json', sha: r.content.sha }); lsSet(LS.team, team); openTasks.add(id);
+}
+async function driveReady(t) {                       // 사용자가 "자료 다 넣었어요" -> 수집기가 폴더를 읽어 팀에 넘기도록
+  try {
+    const f = await gh(teamPath('tasks/' + t.file));
+    const task = JSON.parse(b64dec(f.content));
+    if (!task.drive || task.drive.stage !== 'await_files') { render(); return; }
+    task.drive.stage = 'ready';
+    await gh(teamPath('tasks/' + t.file), { method: 'PUT', body: JSON.stringify({ message: 'team: drive ready ' + t.id, content: b64enc(JSON.stringify(task, null, 1) + '\n'), sha: f.sha }) });
+    Object.assign(t, { drive: task.drive, sha: null }); lsSet(LS.team, team); render();
+  } catch (e) { alert(errMsg(e)); }
+}
+function driveBox(t) {                                // 자료 폴더 작업의 단계별 안내
+  const d = t.drive; if (!d) return null;
+  const st = d.stage;
+  if (st === 'want_folder') return h('div', { class: 'drivebox' }, '📁 자료 폴더를 만드는 중입니다… 수집기가 돌면 폴더 링크가 여기 뜹니다.');
+  if (st === 'await_files') return h('div', { class: 'drivebox' },
+    h('div', { class: 'dbt' }, '📁 자료를 이 폴더에 넣고 버튼을 누르세요'),
+    d.folder_url ? h('a', { href: d.folder_url, target: '_blank', rel: 'noopener', class: 'more copybtn' }, '드라이브 폴더 열기') : null,
+    h('button', { class: 'more mini restore', onclick: () => driveReady(t) }, '자료 다 넣었어요'));
+  if (st === 'ready' || st === 'ingested') return h('div', { class: 'drivebox' }, '자료를 읽어 팀에 전달하는 중입니다…');
+  if (st === 'writing') return h('div', { class: 'drivebox' }, '결과를 드라이브에 저장하는 중입니다…');
+  if (st === 'saved') return h('div', { class: 'drivebox' }, '✅ 결과를 드라이브에 저장했습니다. ',
+    d.doc_url ? h('a', { href: d.doc_url, target: '_blank', rel: 'noopener', class: 'more copybtn' }, '📄 결과 문서 열기') : null);
+  return null;
 }
 async function removeTeamTask(t) {
   if (!confirm('이 업무 기록을 지울까요?\n' + t.request.slice(0, 60))) return;
@@ -516,12 +545,13 @@ function teamCard(t) {
   const late = t.status === 'new' && Date.now() - Date.parse(t.queued_at || t.created_at) > 5 * 60e3;
   const d = h('details', { class: 'card vid task' + (mail ? ' mail' : '') + (t.ignored ? ' ignored' : '') },
     h('summary', {},
-      h('span', { class: 'vt' }, (mail ? '✉ ' : '') + t.request),
+      h('span', { class: 'vt' }, (mail ? '✉ ' : t.drive ? '📁 ' : '') + t.request),
       t.importance && !t.ignored && h('span', { class: 'chip imp-' + t.importance }, t.importance),
       h('span', { class: 'chip st-' + (t.ignored ? 'ignored' : t.status) }, t.ignored ? '무시' : (TEAM_STATUS[t.status] || t.status)),
       h('span', { class: 'muted vd' }, `${String(t.created_at).slice(5, 10).replace('-', '/')} ${hhmm(t.created_at)}` + (teamActive(t) && t.current ? ` · ${t.current}` : '') + (t.cost ? ` · $${t.cost.toFixed(3)}` : ''))),
     h('div', { class: 'taskbody' },
       mail && h('div', { class: 'mailmeta muted' }, (t.mail?.from || '') + (t.due ? ' · 기한 ' + t.due : '')),
+      driveBox(t),
       mail && !teamActive(t) && taskControls(t),
       late && h('div', { class: 'err' }, '아직 시작되지 않았습니다. GitHub Actions 지연일 수 있으니(보통 1~3분), 계속 안 되면 저장소의 Actions 탭을 확인하세요.'),
       t.error && h('div', { class: 'err' }, t.error),
@@ -530,7 +560,7 @@ function teamCard(t) {
       ...(t.steps || []).map((s) => h('details', { class: 'step' }, h('summary', {}, `${hhmm(s.at)} ${s.who} · ${({ plan: '분배', work: t.source === 'mail' ? '처리안' : '작업', rework: '다시 작업', audit: '감사', report: t.source === 'mail' ? '팀장 검토' : '보고' })[s.type] || s.type}`), mdBox(s.text))),
       t.reply && replyCopyBtn(t.reply),
       h('button', { class: 'more', onclick: () => removeTeamTask(t) }, '기록 지우기')));
-  d.open = !t.ignored && openTasks.has(t.id);                     // 무시한 카드는 항상 접힌 채로
+  d.open = !t.ignored && (openTasks.has(t.id) || (t.drive && t.drive.stage !== 'saved'));   // 무시는 접힘, 진행 중 자료작업은 펼침
   d.addEventListener('toggle', () => { if (d.open) openTasks.add(t.id); else openTasks.delete(t.id); });
   if (mail) attachPrefill(d, t);                                   // 더블클릭/롱프레스 -> 제목을 지시창에
   return d;
@@ -1049,12 +1079,28 @@ $('#kind').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   kind = b.dataset.kind; render(); $('#addText').focus();
 });
+function fillTeamWho() {                                           // 담당자 드롭다운 채우기(자료 폴더용)
+  const sel = $('#teamWho'); if (!sel) return;
+  const members = team.config?.teams?.[0]?.members || [];
+  sel.replaceChildren(h('option', { value: '' }, '담당자…'), ...members.map((m) => h('option', { value: m.id }, m.name)));
+}
+$('#teamDrive')?.addEventListener('change', (e) => {               // 📁 자료 폴더 체크 -> 담당자 선택 표시
+  fillTeamWho(); $('#teamWho').hidden = !e.target.checked;
+  $('#teamText').placeholder = e.target.checked ? '무엇을, 어떻게 할지 지시하세요 (자료는 폴더에 넣습니다)' : '팀에게 지시하세요';
+});
 $('#teamForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const box = $('#teamText'), text = box.value.trim(), btn = e.target.querySelector('button[type=submit]');
   if (!text || !cfg || btn.disabled) return;
+  const drive = $('#teamDrive')?.checked, who = $('#teamWho')?.value;
+  if (drive && !who) { alert('자료 폴더 작업은 담당자를 먼저 고르세요.'); return; }
   btn.disabled = true;
-  try { await sendTeamTask(text); box.value = ''; render(); loadTeam(); }
+  try {
+    await sendTeamTask(text, drive ? { drive: true, assignee: who } : {});
+    box.value = '';
+    if (drive) { $('#teamDrive').checked = false; $('#teamWho').hidden = true; box.placeholder = '팀에게 지시하세요'; }
+    render(); loadTeam();
+  }
   catch (err) { alert(errMsg(err)); }                             // 실패하면 입력한 글은 남는다
   btn.disabled = false;
 });
