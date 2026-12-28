@@ -230,7 +230,8 @@ img,table,pre{max-width:100%}
 .chip.st-needs_check,.chip.st-failed{background:var(--err-bg);color:var(--danger)}
 .chip.st-ignored{background:var(--soft);color:var(--muted)}
 .task.ignored{opacity:.5}
-.task.ignored>summary .vt{text-decoration:line-through;color:var(--muted)}
+.task.ignored:hover{opacity:.8}
+.task.ignored .vt{text-decoration:line-through;color:var(--muted)}
 .taskbody{padding:0 0 4px}
 .taskbody .err{padding:0 12px 8px}
 .step{border-top:1px solid var(--line);font-size:13px}
@@ -266,6 +267,7 @@ details.task details.step>summary{padding:8px 12px;margin:0;border:0;color:var(-
 .controls .mini:hover{background:var(--soft);border-color:var(--accent-d);color:var(--text)}
 .controls .mini:active{transform:scale(.92);background:var(--accent);color:#1a1a1a;border-color:var(--accent);box-shadow:0 0 0 3px rgba(251,188,4,.3)}
 .controls .mini:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none;background:var(--raised);color:var(--muted)}
+.controls .mini.restore{background:var(--today-bg);color:var(--today-fg);border-color:var(--accent-d);border-style:solid}
 /* 담당자 역할 지침 편집창 */
 .goverlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
 .gbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;width:min(94vw,460px);box-shadow:0 8px 30px rgba(0,0,0,.4)}
