@@ -540,8 +540,7 @@ function renderTeam(list) {
 }
 
 function renderDashboard(list) {
-  list.append(weatherCard(), digestCard());
-  setTimeout(ensureDigest, 0);
+  list.append(weatherCard());
   const { dated, undated, done } = todoGroups();
   const t = todayStr();
   const due = dated.filter((x) => x.due <= t).length;
@@ -928,7 +927,7 @@ function render() {
   $('#chatSend').disabled = chatBusy;
   document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const form = $('#addForm'), list = $('#list');
-  form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'brief' || tab === 'team';
+  form.hidden = tab === 'all' || tab === 'events' || tab === 'chat' || tab === 'team';
   $('#teamForm').hidden = tab !== 'team' || !cfg;
   $('#addText').placeholder = kind === 'todos' ? '할 일을 입력하세요' : '아이디어를 한 줄로 적으세요';
   form.querySelector('.row').toggleAttribute('data-hide-due', kind !== 'todos');
@@ -942,7 +941,6 @@ function render() {
   if (!cfg) list.append(h('div', { class: 'empty' }, '⚙ 설정에서 저장소와 토큰을 입력하세요.'));
   else if (tab === 'all') renderDashboard(list);
   else if (tab === 'chat') renderChat(list);
-  else if (tab === 'brief') renderBrief(list);
   else if (tab === 'team') renderTeam(list);
   else if (tab === 'todos') renderTodos(list);
   else list.append(h('div', { class: 'empty' }, '일정은 2단계(구글 캘린더 연동)에서 추가됩니다.'));
@@ -975,7 +973,7 @@ $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('.tab'); if (!b) return;
   tab = b.dataset.tab; editingId = null;
   render();
-  if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(); }
+  if (tab === 'all') loadWeather();
   if (tab === 'team') loadTeam();
   if (tab === 'chat') { if (or.key) $('#chatText').focus(); }
   else if (tab === 'todos') $('#addText').focus();
@@ -1024,7 +1022,7 @@ $('#teamForm').addEventListener('submit', async (e) => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'team') loadTeam(); });
 let teamWasMobile = teamMobile();
 window.addEventListener('resize', () => { if (tab === 'team' && teamMobile() !== teamWasMobile) { teamWasMobile = teamMobile(); render(); } });
-$('#syncBtn').addEventListener('click', () => { if (tab === 'team') { loadTeam(); return; } if (tab === 'brief' || tab === 'all') { loadVideos(); loadWeather(true); } if (tab !== 'brief') flush(); });
+$('#syncBtn').addEventListener('click', () => { if (tab === 'team') { loadTeam(); return; } if (tab === 'all') loadWeather(true); flush(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 window.addEventListener('online', flush);
 
